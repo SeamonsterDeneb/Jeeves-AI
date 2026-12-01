@@ -685,7 +685,7 @@
         const savedHistory = localStorage.getItem(LS_KEY_HISTORY);
         if (savedHistory) migratedHistory = JSON.parse(savedHistory);
       } catch(e){ /* ignore malformed legacy history */ }
-      state.conversations = [{ id: 'default', title: 'Main Conversation', history: migratedHistory, updatedAt: Date.now() }];
+      state.conversations = [{ id: 'default', title: 'Main Conversation', history: migratedHistory, updatedAt: 0 }];
     }
     if (!state.conversations.length) {
       state.conversations = [{ id: 'default', title: 'Main Conversation', history: [], updatedAt: Date.now() }];
