@@ -1,9 +1,11 @@
 (function(){
 
   console.log("Jeeves: Initializing... Timestamp:", Date.now());
-  window.onerror = function(msg, url, line) {
-    alert("Jeeves Error: " + msg + " at " + line);
-  };
+  if (/[?&]debug\b/.test(location.search)) {
+    window.onerror = function(msg, url, line) {
+      alert("Jeeves Error: " + msg + " at " + line);
+    };
+  }
 
   'use strict';
   // ---------- Firebase Configuration & Initialization ----------
@@ -134,27 +136,6 @@
       state.modelOverrides[mode] = { keyIndex: 0, model: state.modelOverrides[mode] };
     }
   });
-
-    // Automatic categorization for recipes
-  function categorizeRecipeText(title, content) {
-    const hay = `${title} ${content}`.toLowerCase();
-    if (/\b(beverage|cocktail|drink|tea|coffee|punch|smoothie|juice|wine|gin|tonic|sherry|cordial|pick-me-up)\b/i.test(hay)) {
-      return 'Pick-Me-Ups & Beverages';
-    }
-    if (/\b(breakfast|toast|egg|eggs|omelet|omelette|pancake|waffle|bacon|sausage|porridge|muffin|scone|biscuit|kipper)\b/i.test(hay)) {
-      return 'Morning Fare & Savouries';
-    }
-    if (/\b(dessert|cake|pie|cookie|pudding|sweet|custard|tart|ice cream|brownie|chocolate|pastry|sorbet)\b/i.test(hay)) {
-      return 'Puddings & Confections';
-    }
-    if (/\b(sauce|dressing|marinade|dip|glaze|gravy|stock|broth|vinaigrette|mayonnaise|hollandaise)\b/i.test(hay)) {
-      return 'Sauces, Dressings & Stocks';
-    }
-    if (/\b(salad|soup|side|potato|potatoes|vegetable|vegetables|rice|beans|slaw|greens)\b/i.test(hay)) {
-      return 'Soups & Accompaniments';
-    }
-    return 'Entrées & Mains';
-  }
 
   // Generate a deterministic ID for a harvested snippet
   function makeHarvestId(text) {
@@ -460,7 +441,7 @@
           }
         });
         state.conversations = Array.from(convoMap.values());
-        try { localStorage.setItem(LS_KEY_CONVERSATIONS, JSON.stringify(state.conversations)); } catch(e){}
+        state.conversations.forEach(saveConvoToIDB);
 
         const active = state.conversations.find(c => c.id === state.activeId);
         if (active && active.history) {
@@ -785,8 +766,8 @@
         convo.title = await generateTitle(convo.history);
         convo.updatedAt = Date.now();
         syncConvoToCloud(convo);
+        saveConvoToIDB(convo);
       }
-      try { localStorage.setItem(LS_KEY_CONVERSATIONS, JSON.stringify(state.conversations)); } catch(e){}
       renderArchives();
     } finally {
       if (btn) {
@@ -1116,7 +1097,7 @@
       const links = numsGroup.split(',').map(n => n.trim()).filter(Boolean).map(num => {
         return `<a href="#ref-${scope}-${num}" class="footnote-ref" data-ref="${num}">${num}</a>`;
       });
-      return `<sup style="color:var(--brass-bright);">${links.join(', ')}</sup>`;
+      return `${before}<sup style="color:var(--brass-bright);">${links.join(', ')}</sup>`;
     });
 
       // Restore the code/inline-code segments shielded above, completely untouched
@@ -1646,6 +1627,17 @@
     lastSpokenText = '';
     ttsAudio.pause();
     if ('speechSynthesis' in window) speechSynthesis.cancel();
+  }
+
+  // Finds the first complete sentence, skipping abbreviations such as "Mr." or "e.g."
+  function takeSentence(text) {
+    const end = /[.!?](?=\s|$)/g;
+    let m;
+    while ((m = end.exec(text)) !== null) {
+      if (/\b(?:Mr|Mrs|Ms|Dr|Prof|Rev|etc|e\.g|i\.e)$/.test(text.slice(0, m.index))) continue;
+      return text.slice(0, m.index + 1);
+    }
+    return null;
   }
 
   function speak(text) {
@@ -3247,82 +3239,6 @@ function addNoteToArtifact(storageKey, artifactId, noteText, outcomeText = '') {
   }
 }
 
-let kitchenSousChef = {
-  active: false,
-  stepIndex: 0,
-  steps: [],
-  ingredients: [],
-  recognition: null
-};
-
-function startKitchenAssistant(recipeText) {
-  // 1. Parse steps and ingredients
-  const { front, back } = partitionRecipeSides(recipeText);
-  kitchenSousChef.ingredients = front.split('\n').filter(l => l.trim().startsWith('-'));
-  kitchenSousChef.steps = back.split('\n').filter(l => /^\d+\./.test(l.trim()));
-  kitchenSousChef.stepIndex = 0;
-  kitchenSousChef.active = true;
-
-  speakSousChef("I am attending in the kitchen, Sir. Shall I read the ingredients or begin the first step?");
-}
-
-function speakSousChef(phrase) {
-  if (!('speechSynthesis' in window)) return;
-  window.speechSynthesis.cancel();
-
-  const utterance = new SpeechSynthesisUtterance(phrase);
-  utterance.rate = 1.0;
-  
-  // As soon as Jeeves finishes speaking, reopen the microphone
-  utterance.onend = () => {
-    if (kitchenSousChef.active) listenForSousChefCommand();
-  };
-
-  window.speechSynthesis.speak(utterance);
-}
-
-function listenForSousChefCommand() {
-  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SpeechRecognition) return;
-
-  const rec = new SpeechRecognition();
-  rec.continuous = false;
-  rec.lang = 'en-US';
-
-  rec.onresult = (e) => {
-    const transcript = e.results[0][0].transcript.toLowerCase();
-    handleSousChefIntent(transcript);
-  };
-
-  rec.onerror = () => {
-    // Restart listening if silenced or timed out
-    if (kitchenSousChef.active) setTimeout(listenForSousChefCommand, 800);
-  };
-
-  rec.start();
-}
-
-function handleSousChefIntent(cmd) {
-  // Command Markers
-  if (cmd.includes('next step') || cmd.includes('next')) {
-    kitchenSousChef.stepIndex = Math.min(kitchenSousChef.steps.length - 1, kitchenSousChef.stepIndex + 1);
-    speakSousChef(`Step ${kitchenSousChef.stepIndex + 1}: ${kitchenSousChef.steps[kitchenSousChef.stepIndex]}`);
-  } else if (cmd.includes('previous') || cmd.includes('back')) {
-    kitchenSousChef.stepIndex = Math.max(0, kitchenSousChef.stepIndex - 1);
-    speakSousChef(`Step ${kitchenSousChef.stepIndex + 1}: ${kitchenSousChef.steps[kitchenSousChef.stepIndex]}`);
-  } else if (cmd.includes('repeat') || cmd.includes('again')) {
-    speakSousChef(kitchenSousChef.steps[kitchenSousChef.stepIndex] || "There are no steps recorded, Sir.");
-  } else if (cmd.includes('ingredient')) {
-    speakSousChef(kitchenSousChef.ingredients.join(', '));
-  } else if (cmd.includes('thank you') || cmd.includes('stop') || cmd.includes('that will be all')) {
-    kitchenSousChef.active = false;
-    speakSousChef("Very good, Sir. I shall leave you to your culinary pursuits.");
-  } else {
-    // If not a standard navigation command, speak or dispatch query
-    speakSousChef("Pardon me, Sir. You may ask for the next step, previous step, ingredients, or to repeat.");
-  }
-}
-
 let unsubscribeSuggestions = null;
 
 function listenForSuggestions() {
@@ -3482,8 +3398,11 @@ async function submitUserSuggestion() {
             if (cleanPart.inline_data && cleanPart.inline_data.data) {
               cleanPart.inline_data = { mime_type: cleanPart.inline_data.mime_type, data: '' };
             }
-            if (state.persona !== 'coder' && typeof cleanPart.text === 'string' && cleanPart.text.length > 500000) {
-              cleanPart.text = cleanPart.text.slice(0, 500000) + '\n\n[…Large attachment truncated for cloud backup…]';
+            if (typeof cleanPart.text === 'string' && /^File attached \(/.test(cleanPart.text) && cleanPart.text.length > 6000) {
+              cleanPart.text = cleanPart.text.slice(0, 6000) + '\n\n[…attachment truncated in saved history to save space…]\n```';
+            }
+            if (typeof cleanPart.text === 'string' && cleanPart.text.length > 100000) {
+              cleanPart.text = cleanPart.text.slice(0, 100000) + '\n\n[…Large text truncated for cloud backup…]';
             }
             return cleanPart;
           });
@@ -3534,10 +3453,20 @@ async function submitUserSuggestion() {
     return [{ text: note }, ...kept];
   }
 
-  function conversationsForStorage() {
-    return JSON.stringify(state.conversations, function(key, value) {
-      return (key === 'parts' && Array.isArray(value)) ? stripImageParts(value, this.imageDescriptions) : value;
+  function conversationsForStorage(data = state.conversations) {
+    return JSON.stringify(data, function(key, value) {
+      if (key === 'parts' && Array.isArray(value)) {
+        return stripImageParts(value, this.imageDescriptions).map(p => (p && typeof p.text === 'string' && p.text.length > 20000 && /^File attached \(/.test(p.text))
+          ? { ...p, text: p.text.slice(0, 6000) + '\n\n[…attachment truncated in saved history to save space…]\n```' }
+          : p);
+      }
+      return value;
     });
+  }
+
+  function saveConvoToIDB(convo) {
+    if (!convo) return;
+    chapterStore.set('convo:' + convo.id, JSON.parse(conversationsForStorage(convo)));
   }
 
   function persistHistory(){
@@ -3545,7 +3474,7 @@ async function submitUserSuggestion() {
     if (idx !== -1) {
       state.conversations[idx].history = state.history;
       state.conversations[idx].updatedAt = Date.now();
-      try { localStorage.setItem(LS_KEY_CONVERSATIONS, conversationsForStorage()); } catch(e){}
+      saveConvoToIDB(state.conversations[idx]);
     }
     try { localStorage.setItem(LS_KEY_ACTIVE, state.activeId); } catch(e){}
 
@@ -3763,7 +3692,10 @@ async function submitUserSuggestion() {
     const recentTurns = state.history.slice(-MAX_TURNS_SENT);
     const contextMessages = recentTurns.map((t, i) => ({
       role: t.role,
-      parts: i === recentTurns.length - 1 ? t.parts : stripImageParts(t.parts, t.imageDescriptions)
+      parts: (i === recentTurns.length - 1 ? t.parts : stripImageParts(t.parts, t.imageDescriptions)).map(p =>
+        (i < recentTurns.length - 6 && p.text && /^File attached \(/.test(p.text) && p.text.length > 1500)
+          ? { text: p.text.slice(0, 1500) + '\n[…attached file trimmed from older context; ask the person to re-attach it if needed…]\n```' }
+          : p)
     }));
 
     try {
@@ -3966,7 +3898,8 @@ async function submitUserSuggestion() {
 
       if (usageMetadata) {
         state.usageLog.push({ timestamp: Date.now(), input: usageMetadata.promptTokenCount, output: usageMetadata.candidatesTokenCount });
-        localStorage.setItem(LS_KEY_USAGE, JSON.stringify(state.usageLog));
+        state.usageLog = state.usageLog.filter(e => Date.now() - e.timestamp < 86400000);
+        try { localStorage.setItem(LS_KEY_USAGE, JSON.stringify(state.usageLog)); } catch(e) {}
         updateUsageDashboard();
       }
 
@@ -6137,6 +6070,7 @@ ${numbered}`;
       }
     },
     get(key) { return this.run('readonly', s => s.get(key)).then(v => v || ''); },
+    getAll() { return this.run('readonly', s => s.getAll()).then(v => v || []); },
     set(key, text) { return this.run('readwrite', s => s.put(text, key)); },
     remove(key) { return this.run('readwrite', s => s.delete(key)); }
   };
@@ -6388,11 +6322,13 @@ Return ONLY a JSON object mapping each character name to { "pitch": number, "rat
 
   function wireDragHandle(handle, card, grid) {
     if (!handle) return;
+    handle.style.touchAction = 'none';
     handle.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       dragState = { card, grid, pointerId: e.pointerId };
       card.classList.add('dragging');
     });
+    handle.addEventListener('click', (e) => { e.stopPropagation(); });
   }
 
   document.addEventListener('pointermove', (e) => {
@@ -6411,46 +6347,13 @@ Return ONLY a JSON object mapping each character name to { "pitch": number, "rat
     if (!dragState || e.pointerId !== dragState.pointerId) return;
     const { card, grid } = dragState;
     card.classList.remove('dragging');
-    state.libraryOrder = [...grid.children].map(c => c.dataset.id);
-    try { localStorage.setItem(LS_KEY_LIBRARY_ORDER, JSON.stringify(state.libraryOrder)); } catch(e){}
+    const ids = [...grid.children].map(c => c.dataset.id);
+    state.libraryOrder = [...ids, ...state.libraryOrder.filter(id => !ids.includes(id))];
+    try { localStorage.setItem(LS_KEY_LIBRARY_ORDER, JSON.stringify(state.libraryOrder)); } catch(err){}
     dragState = null;
   }
   document.addEventListener('pointerup', endDrag);
   document.addEventListener('pointercancel', endDrag);
-
-  function wireDragHandle(handle, card, grid) {
-    if (!handle) return;
-    handle.draggable = true;
-    handle.addEventListener('dragstart', (e) => {
-      e.dataTransfer.setData('text/plain', card.dataset.id);
-      e.dataTransfer.effectAllowed = 'move';
-      card.classList.add('dragging');
-    });
-    handle.addEventListener('dragend', () => {
-      card.classList.remove('dragging');
-    });
-    handle.addEventListener('click', (e) => { e.stopPropagation(); });
-  }
-
-  function wireGridDropZone(grid) {
-    grid.addEventListener('dragover', (e) => {
-      e.preventDefault();
-      const dragging = grid.querySelector('.story-book-card.dragging');
-      if (!dragging) return;
-      const targetCard = e.target.closest('.story-book-card');
-      if (targetCard && targetCard !== dragging && targetCard.parentElement === grid) {
-        const rect = targetCard.getBoundingClientRect();
-        const before = e.clientX < rect.left + rect.width / 2;
-        grid.insertBefore(dragging, before ? targetCard : targetCard.nextSibling);
-      }
-    });
-    grid.addEventListener('drop', (e) => {
-      e.preventDefault();
-      const ids = [...grid.children].map(c => c.dataset.id);
-      state.libraryOrder = [...ids, ...state.libraryOrder.filter(id => !ids.includes(id))];
-      try { localStorage.setItem(LS_KEY_LIBRARY_ORDER, JSON.stringify(state.libraryOrder)); } catch(err) {}
-    });
-  }
 
   function renderLibrary() {
     ensureArchiveTabs();
@@ -6484,7 +6387,6 @@ Return ONLY a JSON object mapping each character name to { "pitch": number, "rat
       archiveContent.appendChild(header);
       const sectionGrid = document.createElement('div');
       sectionGrid.className = 'story-book-grid';
-      wireGridDropZone(sectionGrid);
       
       stories.forEach(story => {
         const card = document.createElement('div');
@@ -6605,7 +6507,6 @@ Return ONLY a JSON object mapping each character name to { "pitch": number, "rat
     renderSection('Personal Stories', personalStories);
 
     grid.className = 'story-book-grid';
-    wireGridDropZone(grid);
 
     const fullCatalogue = orderedCatalogue();
 
@@ -6648,7 +6549,7 @@ Return ONLY a JSON object mapping each character name to { "pitch": number, "rat
     if (convo && newTitle.trim()) {
       convo.title = newTitle.trim();
       convo.updatedAt = Date.now();
-      try { localStorage.setItem(LS_KEY_CONVERSATIONS, JSON.stringify(state.conversations)); } catch(e){}
+      saveConvoToIDB(convo);
       syncConvoToCloud(convo);
     }
   }
@@ -6716,7 +6617,7 @@ Return ONLY a JSON object mapping each character name to { "pitch": number, "rat
         if (confirm('Are you sure you wish to discard this conversation?')) {
           const targetId = c.id;
           state.conversations = state.conversations.filter(convo => convo.id !== targetId);
-          try { localStorage.setItem(LS_KEY_CONVERSATIONS, JSON.stringify(state.conversations)); } catch(e){}
+          chapterStore.remove('convo:' + targetId);
           if (isAuthenticated && window.db && window.auth?.currentUser) {
             window.db.collection('users').doc(window.auth.currentUser.uid).collection('conversations').doc(targetId).delete().catch(console.error);
           }
@@ -7080,6 +6981,19 @@ function toggleTTS(text) {
     activeToken.addEventListener('pointercancel', endActiveDrag);
   }
 
+  if (/[?&]debug\b/.test(location.search)) {
+    window.jeevesSyncNow = async function() {
+      if (!window.auth?.currentUser) { console.warn('Jeeves: not signed in'); return; }
+      for (const s of state.customStories.filter(s => s.isPrivate)) {
+        if (s.chapters) await pushChapteredStoryToCloud(s);
+        else await pushPrivateStoryToCloud(s);
+      }
+      await pullCloudStories();
+      if (archiveOverlay.classList.contains('open') && state.activeArchiveTab === 'library') renderLibrary();
+      console.log('Jeeves: sync complete');
+    };
+  }
+
   // ---------- Init ----------
   window.addEventListener('scroll', () => {
     if (window.scrollX !== 0) window.scrollTo(0, window.scrollY);
@@ -7093,6 +7007,7 @@ function toggleTTS(text) {
   initBlankScreenMode();
   harvestNotesAndRecipes();
   replayHistory();
+  hydrateConversationsFromIDB().then(harvestNotesAndRecipes);
   updateComposerHint();
   if (sessionStorage.getItem('jeeves_just_updated')) {
     sessionStorage.removeItem('jeeves_just_updated');
@@ -7101,6 +7016,22 @@ function toggleTTS(text) {
   if (!state.apiKey) {
     setTimeout(() => { if (!state.apiKey) openModal(); }, 2500);
   }
+  async function hydrateConversationsFromIDB() {
+    const stored = (await chapterStore.getAll()).filter(v => v && typeof v === 'object' && v.id && Array.isArray(v.history));
+    const byId = new Map(state.conversations.map(c => [c.id, c]));
+    stored.forEach(c => {
+      const local = byId.get(c.id);
+      if (!local || (c.updatedAt || 0) >= (local.updatedAt || 0)) byId.set(c.id, c);
+    });
+    state.conversations = Array.from(byId.values());
+    state.conversations.forEach(c => {
+      if (stored.find(s => s.id === c.id) !== c) saveConvoToIDB(c);
+    });
+    const active = state.conversations.find(c => c.id === state.activeId);
+    if (active) state.history = active.history || [];
+    replayHistory();
+  }
+
   function detectRecipeInPrompt(text) {
     const recipes = JSON.parse(localStorage.getItem('jeeves_recipes') || '[]');
     const found = recipes.find(r => r.title && text.toLowerCase().includes(r.title.toLowerCase()));

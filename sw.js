@@ -1,7 +1,8 @@
-const CACHE_NAME = 'jeeves-offline-v2';
+const CACHE_NAME = 'jeeves-offline-v4';
 const ASSETS = [
   '/',
   '/index.html',
+  '/css/jeeves.css',
   '/js/jeeves.js',
   'https://cdn.jsdelivr.net/npm/page-flip@2.0.7/dist/js/page-flip.browser.js'
 ];
@@ -25,15 +26,26 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first strategy for app assets
+  // Only handle http(s) GET requests; skip extensions and other schemes
+  if (event.request.method !== 'GET' || !event.request.url.startsWith('http')) {
+    return;
+  }
+
+  // Network-first strategy for app assets  
+  const cleanUrl = event.request.url.split('?')[0];
   event.respondWith(
     fetch(event.request)
       .then((response) => {
-        // Update cache with fresh version
-        const clone = response.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+        // Only cache valid responses
+        if (response && response.ok) {
+          const clone = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(cleanUrl, clone)).catch(() => {});
+        }
         return response;
       })
-      .catch(() => caches.match(event.request))
+      .catch(async () => {
+        const cached = await caches.match(cleanUrl);
+        return cached || new Response('Offline and not cached.', { status: 503, statusText: 'Service Unavailable' });
+      })
   );
 });
