@@ -1097,7 +1097,7 @@
       const links = numsGroup.split(',').map(n => n.trim()).filter(Boolean).map(num => {
         return `<a href="#ref-${scope}-${num}" class="footnote-ref" data-ref="${num}">${num}</a>`;
       });
-      return `${before}<sup style="color:var(--brass-bright);">${links.join(', ')}</sup>`;
+      return `<sup style="color:var(--brass-bright);">${links.join(', ')}</sup>`;
     });
 
       // Restore the code/inline-code segments shielded above, completely untouched
