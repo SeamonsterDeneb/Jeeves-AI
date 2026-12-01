@@ -436,7 +436,7 @@
         (state.conversations || []).forEach(c => convoMap.set(c.id, c));
         cloudConvos.forEach(c => {
           const local = convoMap.get(c.id);
-          if (!local || (c.updatedAt || 0) >= (local.updatedAt || 0)) {
+          if (!local || ((c.updatedAt || 0) >= (local.updatedAt || 0) && (c.history || []).length >= (local.history || []).length)) {
             convoMap.set(c.id, c);
           }
         });
@@ -7021,7 +7021,7 @@ function toggleTTS(text) {
     const byId = new Map(state.conversations.map(c => [c.id, c]));
     stored.forEach(c => {
       const local = byId.get(c.id);
-      if (!local || (c.updatedAt || 0) >= (local.updatedAt || 0)) byId.set(c.id, c);
+      if (!local || ((c.updatedAt || 0) >= (local.updatedAt || 0) && (c.history || []).length >= (local.history || []).length)) byId.set(c.id, c);
     });
     state.conversations = Array.from(byId.values());
     state.conversations.forEach(c => {
