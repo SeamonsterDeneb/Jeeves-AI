@@ -723,6 +723,13 @@
     } catch(e) { return 'New Conversation'; }
   }
 
+  function deleteConvoEverywhere(id) {
+    chapterStore.remove('convo:' + id);
+    if (isAuthenticated && window.db && window.auth?.currentUser) {
+      window.db.collection('users').doc(window.auth.currentUser.uid).collection('conversations').doc(id).delete().catch(console.error);
+    }
+  }
+
   async function refineAllTitles() {
     const btn = document.getElementById('refine-titles-btn');
     let statusSpan = document.getElementById('tidy-status-msg');
@@ -760,7 +767,8 @@
     }
 
     try {
-      state.conversations = state.conversations.filter(c => c.history.length > 0 || c.id === 'default');
+      state.conversations.filter(c => c.history.length === 0 && c.id !== 'default' && c.id !== state.activeId).forEach(c => deleteConvoEverywhere(c.id));
+      state.conversations = state.conversations.filter(c => c.history.length > 0 || c.id === 'default' || c.id === state.activeId);
       const unnamed = state.conversations.filter(c => (c.title === 'New Conversation' || !c.title) && c.history.length > 0);
       for (const convo of unnamed) {
         convo.title = await generateTitle(convo.history);
