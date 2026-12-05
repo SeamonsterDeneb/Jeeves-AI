@@ -1989,7 +1989,6 @@
 
   // ---------- Settings modal ----------
   function openModal() {
-    console.log("Jeeves: Current API keys in state:", state.apiKeys);
     updateKeySelectors()
     // Map of IDs to their corresponding state values
     const fields = {
