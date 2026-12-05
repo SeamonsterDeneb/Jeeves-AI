@@ -1,4 +1,4 @@
-const CACHE_NAME = 'jeeves-offline-v4';
+const CACHE_NAME = 'jeeves-offline-v5';
 const ASSETS = [
   '/',
   '/index.html',

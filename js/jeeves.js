@@ -853,7 +853,7 @@
   const ttsAudio = new Audio();
   let ttsUnlocked = false;
   function unlockAudio() {
-    if (ttsUnlocked) return;
+    if (ttsUnlocked || !ttsAudio.paused) return;   // never stomp on a clip that is already playing
     ttsAudio.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
     ttsAudio.play().then(() => { ttsUnlocked = true; }).catch(() => {});
   }
@@ -916,8 +916,7 @@
     }
 
     if (!isAutoSpeakEnabled) {
-      ttsAudio.pause();
-      if ('speechSynthesis' in window) speechSynthesis.cancel();
+      stopSpeech();   // clears the queue and resets the speaking state, not just the current sentence
     } else if (shouldReadLatest) {
       // Read the most recent model response only when explicitly requested
       const lastModelTurn = [...state.history].reverse().find(t => t.role === 'model');
@@ -931,7 +930,11 @@
   }
 
   if (muteBtn) {
-    muteBtn.addEventListener('click', () => toggleAutoSpeak(undefined, !isAutoSpeakEnabled));
+    muteBtn.addEventListener('click', () => {
+      const turningOff = isAutoSpeakEnabled;
+      toggleAutoSpeak(undefined, !isAutoSpeakEnabled);
+      if (turningOff && attendantMode) endAttendant(false);   // attendant mode is a spoken mode: voice off ends it
+    });
   }
 
 
@@ -1629,23 +1632,14 @@
   let lastSpokenText = '';
   const audioPrefetchCache = new Map(); // rawText -> Promise<string|null> (blob URL)
 
+  let speechEpoch = 0;   // bumped by stopSpeech() so interrupted playbacks know to stand down
   function stopSpeech() {
+    speechEpoch++;
     speechQueue = [];
     isSpeaking = false;
     lastSpokenText = '';
     ttsAudio.pause();
     if ('speechSynthesis' in window) speechSynthesis.cancel();
-  }
-
-  // Finds the first complete sentence, skipping abbreviations such as "Mr." or "e.g."
-  function takeSentence(text) {
-    const end = /[.!?](?=\s|$)/g;
-    let m;
-    while ((m = end.exec(text)) !== null) {
-      if (/\b(?:Mr|Mrs|Ms|Dr|Prof|Rev|etc|e\.g|i\.e)$/.test(text.slice(0, m.index))) continue;
-      return text.slice(0, m.index + 1);
-    }
-    return null;
   }
 
   function speak(text) {
@@ -1698,22 +1692,44 @@
     return cleanText;
   }
 
+  // After a run of genuine failures (offline, server trouble, refused), skip the cloud voice briefly
+  // so the rest of the reply isn't delayed by repeated retries.
+  let ttsCooldownUntil = 0;
+
   async function fetchTtsBlobUrl(cleanText, pitch = 0, rate = 1.0) {
-    try {
-      const resp = await fetch('https://us-central1-jeeves-login-6391e.cloudfunctions.net/synthesizeSpeech', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          text: cleanText,
-          pitch: pitch,
-          rate: rate,
-          persona: state.persona,
-          gender: state.persona === 'regina' ? 'FEMALE' : 'MALE',
-          userId: window.auth?.currentUser?.uid
-        })
-      });
-      return resp.ok ? URL.createObjectURL(await resp.blob()) : null;
-    } catch (e) { return null; }
+    if (Date.now() < ttsCooldownUntil) return null;
+    const body = JSON.stringify({
+      text: cleanText,
+      pitch: pitch,
+      rate: rate,
+      persona: state.persona,
+      gender: state.persona === 'regina' ? 'FEMALE' : 'MALE',
+      userId: window.auth?.currentUser?.uid
+    });
+    let systemic = false;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt > 0) await new Promise(r => setTimeout(r, 500 * attempt));   // brief back-off before retrying
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) { systemic = true; break; }
+      try {
+        const resp = await fetch('https://us-central1-jeeves-login-6391e.cloudfunctions.net/synthesizeSpeech', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body
+        });
+        if (resp.ok) return URL.createObjectURL(await resp.blob());
+        let detail = '';
+        try { detail = (await resp.text()).slice(0, 300); } catch (e) {}
+        console.warn(`Jeeves cloud TTS refused (try ${attempt + 1}):`, resp.status, detail);
+        const retryable = resp.status === 408 || resp.status === 429 || resp.status >= 500;
+        systemic = retryable || resp.status === 401 || resp.status === 403;
+        if (!retryable) break;   // e.g. a 400 for one odd sentence: don't retry, don't punish the next one
+      } catch (e) {
+        console.warn(`Jeeves cloud TTS unreachable (try ${attempt + 1}):`, e);
+        systemic = true;
+      }
+    }
+    if (systemic) ttsCooldownUntil = Date.now() + 30000;
+    return null;
   }
 
 
@@ -1738,6 +1754,7 @@
     if (isSpeaking || speechQueue.length === 0) return;
     isSpeaking = true;
     stopListening();
+    const epoch = speechEpoch;
     const rawText = speechQueue.shift();
     const cleanText = sanitizeForSpeech(rawText);
 
@@ -1754,19 +1771,21 @@
             ? await audioPrefetchCache.get(rawText)
             : await fetchTtsBlobUrl(cleanText);
           audioPrefetchCache.delete(rawText);
+          if (epoch !== speechEpoch) return;   // stopped while the clip was downloading: never play it
           if (audioUrl) {
-            await new Promise((resolve) => {
+            playedCloud = await new Promise((resolve) => {
               ttsAudio.src = audioUrl;
               ttsAudio.playbackRate = state.ttsRate || 1.0;
-              ttsAudio.onended = resolve;
-              ttsAudio.onerror = resolve;
-              ttsAudio.play().catch(resolve);
+              ttsAudio.onended = () => resolve(true);
+              ttsAudio.onerror = () => { console.warn('Jeeves: audio element error, code', ttsAudio.error && ttsAudio.error.code); resolve(false); };
+              ttsAudio.play().then(() => { ttsUnlocked = true; }).catch((err) => { console.warn('Jeeves: audio play() rejected:', err && err.name, err && err.message); resolve(false); });
             });
-            playedCloud = true;
           }
         } catch (e) { console.warn("Cloud TTS failed, falling back to browser voice."); }
       }
 
+      if (epoch !== speechEpoch) return;   // interrupted by stopSpeech(): stand down, don't fall back
+      if (!playedCloud) console.warn('Jeeves: system voice used for:', cleanText.slice(0, 40));
       if (!playedCloud && 'speechSynthesis' in window) {
         await new Promise((resolve) => {
           const u = new SpeechSynthesisUtterance(cleanText);
@@ -1780,10 +1799,12 @@
       }
     }
 
+    if (epoch !== speechEpoch) return;
     isSpeaking = false;
     if (speechQueue.length > 0) {
       processSpeechQueue();
-    } else if (attendantMode) {
+    } else if (attendantMode && !(sendBtn && sendBtn.disabled)) {
+      attendantLastSpoke = Date.now();
       startListening();
     }
   }
@@ -1806,17 +1827,37 @@
     JeevesReader.play().then(updateReaderBar);
   }
 
+  // While a reply is pending, swap in a fresh holding phrase every 10 seconds (spoken too, in speaking mode).
+  let stallTimer = null;
+  function stopStallPhrases() {
+    if (stallTimer) { clearInterval(stallTimer); stallTimer = null; }
+  }
+  function startStallPhrases(bubble) {
+    stopStallPhrases();
+    const phrases = [
+      `Still thinking that over, ${state.honorific}.`,
+      `Just putting the pieces together, ${state.honorific}.`,
+      `Almost got your answer, ${state.honorific}.`,
+      `Still sorting that out, ${state.honorific}.`,
+      `I'm still working on it, ${state.honorific}.`,
+      `Just another moment while I set my thoughts in order, ${state.honorific}.`,
+      `Please bear with me a moment longer, ${state.honorific}.`,
+      `I do beg your patience, ${state.honorific}; the thoughts are nearly in order.`,
+      `A moment more, ${state.honorific}, while I marshal my thoughts.`
+    ].sort(() => Math.random() - 0.5);   // a fresh order for every request
+    let i = 0;
+    stallTimer = setInterval(() => {
+      const span = bubble.querySelector('.thinking-placeholder');
+      if (!thinkingInterval || !span) { stopStallPhrases(); return; }   // the real answer has begun (or failed)
+      const phrase = phrases[i++ % phrases.length];
+      span.textContent = phrase;
+      if (isAutoSpeakEnabled) speak(phrase);
+    }, 10000);
+  }
+
   function addModelMessagePlaceholder(){
     const { row, bubble } = messageRow('model');
-    const phrases = [
-      `Thinking that over, ${state.honorific}.`,
-      `Just putting the pieces together, ${state.honorific}.`,
-      `Nearly there, ${state.honorific}.`,
-      `Almost got it, ${state.honorific}.`,
-      `Sorting that out now, ${state.honorific}.`,
-      `Working on it, ${state.honorific}.`
-    ];
-    const phrase = phrases[Math.floor(Math.random() * phrases.length)];
+    const phrase = `One moment, ${state.honorific}, while I ponder that request.`;
     bubble.innerHTML = `<span class="thinking-placeholder" style="font-family:var(--font-ui); font-size:14px; color:var(--mist);">${phrase}</span>`;    
     if (chatEl) chatEl.appendChild(row);
     scrollToBottom();
@@ -3623,6 +3664,7 @@ async function submitUserSuggestion() {
       const refsToRead = pendingSpokenReferences;
       pendingSpokenReferences = null;
       refsOnLastReply = false;
+      overheardTrimmed = false;
       inputEl.value = '';
       autoResizeInput();
       addUserMessage(text);
@@ -3693,6 +3735,8 @@ async function submitUserSuggestion() {
     }
     startThinkingAnimation();
     
+    startStallPhrases(modelBubble);
+
     // Ensure the placeholder is visible for at least 1500ms
     await new Promise(resolve => setTimeout(resolve, 1500));
 
@@ -3740,10 +3784,14 @@ async function submitUserSuggestion() {
       }
     }
 
+    const overheardAddendum = overheardTrimmed
+      ? ` The person's microphone was open while they were talking with others nearby, so the message below is only the last sentence or two of what was overheard and may be missing context. Open your reply with one brief clause restating what you take them to be asking (for example, "If I understand correctly, you are asking about such-and-such, ${state.honorific}."), then answer it. If the fragment is too ambiguous to answer sensibly, ask a short clarifying question instead of guessing.`
+      : '';
+    overheardTrimmed = false;
     const voiceConvoAddendum = isAutoSpeakEnabled
       ? ` You are currently in a spoken, hands-free conversation — the person is likely driving or otherwise occupied and cannot type or read. Keep this in mind: favor shorter, more conversational sentences over dense written prose, and never ask them to "see below," "click a link," or "read the references," since they cannot look at the screen right now. End the spoken part of your response with one brief, natural, inviting follow-up question so the conversation can continue turn by turn without them needing to touch the screen. Place that question BEFORE the '### References' section, never after it, because the References section is not read aloud unless the person asks for it. Do not offer to read the references or mention them in speech. Keep the question genuinely relevant to what was just discussed, not generic or tacked on, and ask only one.`
       : '';
-    const fullSystemInstruction = `Current date and time: ${now}. ${systemInstruction}${artifactContext}${voiceConvoAddendum}; The date and time are already correct and already reflects your local time zone — never use Google Search to look up or double-check the date or time, and never substitute UTC or any other time zone for it. ${systemInstruction}`;
+    const fullSystemInstruction = `Current date and time: ${now}. ${systemInstruction}${artifactContext}${voiceConvoAddendum}${overheardAddendum}; The date and time are already correct and already reflects your local time zone — never use Google Search to look up or double-check the date or time, and never substitute UTC or any other time zone for it. ${systemInstruction}`;
 
       if (!systemInstruction) throw new Error("System instruction is empty.");
       
@@ -4013,6 +4061,114 @@ async function submitUserSuggestion() {
   let isAutoRestart = false;
   let attendantMode = false;   // true from mic tap-on until mic tap-off or "that will be all"
 
+  // ---- Attendant mode helpers ----
+  let attendantTimer = null;
+  let attendantLastSpoke = 0;     // when Jeeves last finished speaking (or the mode began)
+  let attendantLastHeard = 0;     // when the mic last picked up any speech
+  let attendantCoughs = 0;
+  let overheardTrimmed = false;   // true if the next message was cut down from a longer overheard passage
+  const ATTENDANT_COUGH_EVERY_MS = 60000;   // a discreet cough after this long without Jeeves speaking...
+  const ATTENDANT_QUIET_MS = 4000;          // ...but only during a lull of at least this long
+
+  function startAttendant() {
+    attendantMode = true;
+    attendantLastSpoke = Date.now();
+    attendantLastHeard = Date.now();
+    attendantCoughs = 0;
+    unlockAudio();
+    toggleAutoSpeak(true);
+    speak(`I'm standing by to attend you, ${state.honorific}.`);   // the mic opens when he finishes speaking
+    if (attendantTimer) clearInterval(attendantTimer);
+    attendantTimer = setInterval(attendantTick, 5000);
+    startTips();
+  }
+
+  function endAttendant(announce) {
+    attendantMode = false;
+    if (attendantTimer) { clearInterval(attendantTimer); attendantTimer = null; }
+    stopTips();
+    stopListening();
+    if (announce) {
+      inputEl.value = '';          // discard whatever was overheard
+      autoResizeInput();
+      speak(`Very good, ${state.honorific}. Thank you, ${state.honorific}.`);
+    }
+  }
+
+  function attendantTick() {
+    if (!attendantMode) return;
+    const busy = isSpeaking || speechQueue.length > 0 || (sendBtn && sendBtn.disabled);
+    if (busy) return;
+    if (!isRecognitionActive) { startListening(); return; }   // watchdog: never leave attendant mode deaf
+    const now = Date.now();
+    if (now - attendantLastSpoke >= ATTENDANT_COUGH_EVERY_MS && now - attendantLastHeard >= ATTENDANT_QUIET_MS) {
+      attendantCoughs++;
+      attendantLastSpoke = now;
+      speak(attendantCoughs % 5 === 0 ? `Still standing by, ${state.honorific}.` : 'Hmm.');
+    }
+  }
+
+  // ---- Rotating tips, shown in the #jeeves-thinking line while attendant mode is on ----
+  const ATTENDANT_TIPS = [
+    'Say “Jeeves” to send your instructions',
+    'Pause after “Jeeves” and he will answer',
+    'Saying “Jeeves” mid-sentence is safe',
+    'Say “References” to hear his sources',
+    'Say “Yes, Jeeves” to accept his suggestion',
+    'Say “That will be all” to dismiss him',
+    '“Stop listening” or “You may retire” also work',
+    'Tap the microphone to end attendant mode'
+  ];
+  const TIP_ROTATE_MS = 9000;
+  let tipTimer = null, tipIndex = 0, tipShownAt = 0, tipText = '';
+
+  function tipTick() {
+    const el = document.getElementById('jeeves-thinking');
+    if (!el || !attendantMode || thinkingInterval) return;   // his "thinking" phrases take priority
+    const now = Date.now();
+    const showingTip = !!tipText && el.textContent === tipText;
+    if (showingTip && now - tipShownAt < TIP_ROTATE_MS) return;
+    const next = ATTENDANT_TIPS[tipIndex++ % ATTENDANT_TIPS.length];
+    const swap = () => {
+      if (!attendantMode || thinkingInterval) { el.style.opacity = '1'; return; }
+      tipText = next;
+      el.style.whiteSpace = 'nowrap';
+      el.textContent = next;
+      el.style.opacity = '1';
+      tipShownAt = Date.now();
+    };
+    el.style.transition = 'opacity .4s';
+    if (showingTip) { el.style.opacity = '0'; setTimeout(swap, 400); }
+    else swap();
+  }
+
+  function startTips() {
+    tipIndex = 0; tipText = ''; tipShownAt = 0;
+    if (tipTimer) clearInterval(tipTimer);
+    tipTimer = setInterval(tipTick, 1000);
+    tipTick();
+  }
+
+  function stopTips() {
+    if (tipTimer) { clearInterval(tipTimer); tipTimer = null; }
+    tipText = '';
+    const el = document.getElementById('jeeves-thinking');
+    if (el && !thinkingInterval) { el.textContent = ''; el.style.opacity = '1'; }
+  }
+
+  // Keep only the last sentence or two (max ~45 words) of what was overheard.
+  function prepareOverheard(message) {
+    const MAX_WORDS = 45;
+    const parts = message.match(/[^.!?]+[.!?]*\s*/g) || [message];
+    const words = message.trim().split(/\s+/);
+    if (parts.length <= 2 && words.length <= MAX_WORDS) { overheardTrimmed = false; return message; }
+    let out = parts.slice(-2).join(' ').trim();
+    const w = out.split(/\s+/);
+    if (w.length > MAX_WORDS) out = w.slice(-MAX_WORDS).join(' ');
+    overheardTrimmed = true;
+    return out;
+  }
+
   let baseText = '';
   let committedTranscript = '';
   let liveInterim = '';
@@ -4067,19 +4223,14 @@ async function submitUserSuggestion() {
 
     micBtn.addEventListener('click', () => {
       if (attendantMode || micBtn.classList.contains('listening')) {
-        attendantMode = false;
-        stopListening();
+        endAttendant(false);
       } else {
-        attendantMode = true;
-        unlockAudio();
-        toggleAutoSpeak(true);
-        startListening();
+        startAttendant();
       }
     });
 
     recognition.onstart = () => {
       micBtn.classList.add('listening');
-      if (!isAutoRestart) playListeningChime();
       isAutoRestart = false;
       updateComposerHint();
     };
@@ -4105,6 +4256,8 @@ async function submitUserSuggestion() {
         const TRIGGER_REGEX = /\b(?:what do you think|your thoughts|over to you|take it away|if you please|if you would|thank you),?\s*(?:jeeves|chiefs?|geeves|jeevs|jeans|teams|Jesus|sheaves)s?[\s.,!?]*$/i;
 
     recognition.onresult = (event) => {
+      if (!isRecognitionActive) return;   // ignore late results delivered after stopListening()
+      attendantLastHeard = Date.now();
       liveInterim = '';
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const transcript = event.results[i][0].transcript;
@@ -4117,9 +4270,8 @@ async function submitUserSuggestion() {
       let combined = (baseText + committedTranscript + ' ' + liveInterim).replace(/\s+/g, ' ');
 
       // Check for stop command
-      if (/\b(stop listening|that will be all|you may retire)\b/i.test(combined)) {
-        attendantMode = false;
-        stopListening();
+      if (/\b(stop listening|that will be all|thank you jeeves|you may retire)\b/i.test(combined)) {
+        endAttendant(true);
         return;
       }
 
@@ -4127,6 +4279,7 @@ async function submitUserSuggestion() {
       if (TRIGGER_REGEX.test(combined)) {
         clearNameTimer();
         combined = combined.replace(TRIGGER_REGEX, '').trim();
+        if (attendantMode) combined = prepareOverheard(combined);
         inputEl.value = combined;
         autoResizeInput();
         stopListening();
@@ -4149,8 +4302,9 @@ async function submitUserSuggestion() {
             nameTimer = null;
             nameArmedKey = '';
             if (!isRecognitionActive) return;
-            const message = snapshot.replace(stripRe, '').trim();
+            let message = snapshot.replace(stripRe, '').trim();
             if (!message) return;   // just the name on its own: nothing to send
+            if (attendantMode) message = prepareOverheard(message);
             inputEl.value = message;
             autoResizeInput();
             stopListening();
