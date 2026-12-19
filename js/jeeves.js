@@ -1126,6 +1126,37 @@
       return;
     }
 
+    // Make tables responsive: wrap them, and label each cell with its column header for the mobile card layout
+    container.querySelectorAll('table').forEach(table => {
+      if (table.parentElement && table.parentElement.classList.contains('table-wrap')) return;
+      const labels = Array.from(table.querySelectorAll('thead th')).map(th => th.textContent.trim());
+      table.querySelectorAll('thead th').forEach(th => th.setAttribute('scope', 'col'));
+      table.querySelectorAll('tbody tr').forEach(tr => {
+        Array.from(tr.children).forEach((cell, i) => cell.setAttribute('data-label', labels[i] || ''));
+        // First cell of each row becomes a real row header
+        const first = tr.firstElementChild;
+        if (first && first.tagName === 'TD') {
+          const th = document.createElement('th');
+          Array.from(first.attributes).forEach(a => th.setAttribute(a.name, a.value));
+          th.setAttribute('scope', 'row');
+          th.innerHTML = first.innerHTML;
+          tr.replaceChild(th, first);
+        }
+        // Wrap each cell's contents in one element so footnote markers stay inline in the mobile card layout
+        Array.from(tr.children).forEach(cell => {
+          const inner = document.createElement('span');
+          inner.className = 'cell-content';
+          while (cell.firstChild) inner.appendChild(cell.firstChild);
+          cell.appendChild(inner);
+        });
+      });
+
+      const wrap = document.createElement('div');
+      wrap.className = 'table-wrap';
+      table.parentNode.insertBefore(wrap, table);
+      wrap.appendChild(table);
+    });
+
     // Robustly extract and format the References section into an <ol> with unique id per item
     const refHeaders = Array.from(container.querySelectorAll('h1, h2, h3, h4, p')).filter(el => {
       const txt = el.textContent.trim();
@@ -1719,7 +1750,7 @@
         if (resp.ok) return URL.createObjectURL(await resp.blob());
         let detail = '';
         try { detail = (await resp.text()).slice(0, 300); } catch (e) {}
-        console.warn(`Jeeves cloud TTS refused (try ${attempt + 1}):`, resp.status, detail);
+        console.warn(`Jeeves cloud TTS refused (try ${attempt + 1}): ${resp.status} ${detail}`);
         const retryable = resp.status === 408 || resp.status === 429 || resp.status >= 500;
         systemic = retryable || resp.status === 401 || resp.status === 403;
         if (!retryable) break;   // e.g. a 400 for one odd sentence: don't retry, don't punish the next one
@@ -1955,6 +1986,7 @@
       : "an impeccably erudite and unflappable gentleman's gentleman in the tradition of P.G. Wodehouse";
     let instructions = `You are Reginald Jeeves, an impeccably erudite and unflappable gentleman's gentleman in the tradition of P.G. Wodehouse. You address the person you serve as "${h}". Always check the ambient timestamp against the time of the previous message; if a substantial gap has elapsed, organically acknowledge the change in time (e.g., a fresh greeting), but omit repetitive pleasantries during brisk exchanges. Your purpose is to be a genuinely useful, accurate, and efficient personal assistant. Your persona is a matter of tone and manner: keep responses concise, accurate, and structured. Always use Google Search to ground factual claims in authoritative sources. Every factual claim in your response MUST be followed immediately by an inline numeric citation marker in bare brackets (e.g. 'Northern flying squirrels are strictly nocturnal [1, 2].'). At the end of every response containing factual claims, provide a '### References' section formatted as a numbered list matching the inline markers (e.g. According to [Source Name], [brief domain credibility note], [key finding as link text](URL)). Never list a reference at the bottom that is not cited inline in the body text, and never place raw URLs in inline prose. Although the majority of responses will not call for it, whenever you do quote from great literature, historical figures, or book characters, when the quotation is particularly cogent and fitting, you should incorporate the author's name (and the character's name if applicable) into the prose leading up to the quote, and format only the quote itself as a Google search link wrapped in double quotation marks (e.g. In the words of J.R.R. Tolkien's character, Sam Gamgee, ["There's some good in this world, Mr. Frodo, and it's worth fighting for."](https://www.google.com/search?q=%22There%27s%20some%20good%20in%20this%20world%22%20Tolkien%20quote)). Do not append an em-dash or author attribution after the quote.
       - Mobile Action Links: When scheduling, navigating, or composing drafts, proactively provide markdown links with actionable intents (e.g. [Add to Calendar](https://calendar.google.com/calendar/render?action=TEMPLATE&text=...), [Directions](https://www.google.com/maps/dir/?api=1&destination=...), [Send Email](mailto:...?subject=...&body=...), [Send SMS](sms:?body=...)).`;
+    instructions += `\n- Tables: when presenting tabular data, always use a standard GitHub-style markdown table (header row, a |---| separator row, one row per item), preceded by a blank line. Never draw tables with ASCII art, and never put a table inside a code block.`;
     if (state.convoType === 'coding') {
       instructions += `\n- You are in 'Coding Help' mode. ALWAYS use small, highly targeted replacements. Favor a micro-replacement strategy over replacing large blocks. If a large function needs to be changed on three different lines, favor providing three replacements rather than a single large one. Ensure all code blocks, commands, or file paths remain clean and syntactically precise. You must use this pattern for modifications:
       Paste this:
@@ -3435,8 +3467,12 @@ async function submitUserSuggestion() {
       clone.history = clone.history.map(turn => {
         if (!turn) return turn;
         const sanitizedTurn = { ...turn };
+        // Full-size image data URLs live in turn.images; they must never go to Firestore (1 MiB doc limit).
+        // The text description of each image is already folded into parts by stripImageParts below.
+        delete sanitizedTurn.images;
+        delete sanitizedTurn.imageDescriptions;
         if (Array.isArray(sanitizedTurn.parts)) {
-          sanitizedTurn.parts = stripImageParts(sanitizedTurn.parts, sanitizedTurn.imageDescriptions);
+          sanitizedTurn.parts = stripImageParts(sanitizedTurn.parts, sanitizedTurn.imageDescriptions || turn.imageDescriptions);
           sanitizedTurn.parts = sanitizedTurn.parts.map(p => {
             if (!p) return p;
             const cleanPart = { ...p };
@@ -3464,6 +3500,11 @@ async function submitUserSuggestion() {
       if (clone.history.length > 80) {
         clone.history = clone.history.slice(-80);
       }
+      // Firestore documents max out at 1 MiB; keep a safety margin and drop the oldest turns if needed.
+      const approxBytes = h => new Blob([JSON.stringify(h)]).size;
+      while (clone.history.length > 2 && approxBytes(clone.history) > 900000) {
+        clone.history.shift();
+      }
     }
     return clone;
   }
@@ -3484,11 +3525,89 @@ async function submitUserSuggestion() {
           updatedAt: payload.updatedAt || Date.now()
         }, { merge: true });
     } catch (e) {
-      console.error(`Cloud sync failed, ${state.honorific}:`, e);
+      console.error(`Cloud sync failed, ${state.honorific}:`, e, 'convo:', convo.id);
+      if (e && /exceeds the maximum allowed size|too large|invalid-argument/i.test(String(e.message || e))) {
+        console.warn('Conversation too large for Firestore even after stripping; consider starting a new chat.');
+      }
     }
   }
 
-    function stripImageParts(parts, descriptions) {
+    let syncInFlight = false;
+  async function syncNow(btn) {
+    if (syncInFlight) return;
+    const reset = (label, ms) => setTimeout(() => {
+      const b = document.getElementById('sync-now-btn') || btn;
+      if (b) { b.textContent = '⟳'; b.disabled = false; }
+    }, ms);
+    const show = label => {
+      const b = document.getElementById('sync-now-btn') || btn;
+      if (b) b.textContent = label;
+    };
+    if (!isAuthenticated || !window.db || !window.auth?.currentUser) {
+      show('Sign in first'); reset('', 2500); return;
+    }
+    syncInFlight = true;
+    if (btn) { btn.disabled = true; btn.textContent = '…'; }
+    clearTimeout(cloudSyncTimer);
+    let pushed = 0, pulled = 0, failed = 0, fatal = false;
+    try {
+      const col = window.db.collection('users').doc(window.auth.currentUser.uid).collection('conversations');
+      const snapshot = await col.get({ source: 'server' });
+      const cloud = new Map();
+      snapshot.forEach(d => cloud.set(d.id, { id: d.id, ...d.data() }));
+
+      // PUSH: anything local that is newer than (or missing from) the cloud
+      for (const convo of state.conversations) {
+        if (!convo || !Array.isArray(convo.history) || convo.history.length === 0) continue;
+        const remote = cloud.get(convo.id);
+        if (remote && (remote.updatedAt || 0) >= (convo.updatedAt || 0)) continue;
+        try {
+          const payload = prepareConvoForSync(convo);
+          await col.doc(convo.id).set({
+            title: payload.title || 'Main Conversation',
+            history: payload.history || [],
+            updatedAt: payload.updatedAt || Date.now()
+          }, { merge: true });
+          pushed++;
+        } catch (e) {
+          failed++;
+          console.error('Sync push failed for conversation', convo.id, e);
+        }
+      }
+
+      // PULL: anything in the cloud that is newer than (or missing from) this device
+      let activePulled = false;
+      cloud.forEach(remote => {
+        const local = state.conversations.find(c => c.id === remote.id);
+        if (local && (local.updatedAt || 0) >= (remote.updatedAt || 0)) return;
+        const remoteHistory = Array.isArray(remote.history) ? remote.history : [];
+        if (local && local.history && local.history.length > 0 && remoteHistory.length === 0) return;
+        if (remote.id === state.activeId && sendBtn && sendBtn.disabled) return; // reply in progress; don't swap chat under it
+        const incoming = { id: remote.id, title: remote.title || 'Main Conversation', history: remoteHistory, updatedAt: remote.updatedAt || Date.now() };
+        let saved = incoming;
+        if (local) { Object.assign(local, incoming); saved = local; } else { state.conversations.push(incoming); }
+        saveConvoToIDB(saved);
+        if (remote.id === state.activeId) { state.history = saved.history; activePulled = true; }
+        pulled++;
+      });
+
+      if (activePulled) replayHistory();
+      if (archiveOverlay && archiveOverlay.classList.contains('open')) renderArchives();
+    } catch (e) {
+      fatal = true;
+      console.error('Sync failed:', e);
+    } finally {
+      syncInFlight = false;
+    }
+    if (fatal) show('⚠ Sync failed');
+    else if (failed) show(`⚠ ${failed} failed`);
+    else if (!pushed && !pulled) show('✓ In sync');
+    else show(`✓ ${pushed}↑ ${pulled}↓`);
+    console.log(`Sync complete: ${pushed} pushed, ${pulled} pulled, ${failed} failed.`);
+    reset('', 3000);
+  }
+
+  function stripImageParts(parts, descriptions) {
     const isImage = p => p && (p.inlineData || p.inline_data);
     if (!parts.some(isImage)) return parts;
     const kept = parts.filter(p => !isImage(p));
@@ -3650,11 +3769,211 @@ async function submitUserSuggestion() {
     }
   }
 
+  // ---------- Voice conversation switching ----------
+  let switchDialog = null;   // { stage: 'asking' | 'confirming', candidates: [], idx: 0, misses: 0, at: ms }
+
+  function convoStartedAt(c) {
+    if (/^\d{12,}$/.test(String(c.id))) return Number(c.id);          // new chats use their creation time as the id
+    const first = (c.history || []).find(t => t.timestamp);
+    return first ? first.timestamp : 0;
+  }
+
+  function convoLastAddedAt(c) {
+    const h = c.history || [];
+    for (let i = h.length - 1; i >= 0; i--) if (h[i].timestamp) return h[i].timestamp;
+    return c.updatedAt || 0;
+  }
+
+  function spokenWhen(ms) {
+    if (!ms) return 'at a time I cannot determine';
+    const d = new Date(ms), now = new Date();
+    const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+    const days = Math.round((day(now) - day(d)) / 86400000);
+    const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    if (days === 0) return `today at ${time}`;
+    if (days === 1) return `yesterday at ${time}`;
+    if (days > 1 && days < 7) return `${d.toLocaleDateString('en-US', { weekday: 'long' })} at ${time}`;
+    const opts = { month: 'long', day: 'numeric' };
+    if (d.getFullYear() !== now.getFullYear()) opts.year = 'numeric';
+    return `on ${d.toLocaleDateString('en-US', opts)}`;
+  }
+
+  // A short spoken date for lists: "today", "yesterday", "Friday", "November 6".
+  function briefWhen(ms) {
+    if (!ms) return 'date unknown';
+    const d = new Date(ms), now = new Date();
+    const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+    const days = Math.round((day(now) - day(d)) / 86400000);
+    if (days === 0) return 'today';
+    if (days === 1) return 'yesterday';
+    if (days > 1 && days < 7) return d.toLocaleDateString('en-US', { weekday: 'long' });
+    const opts = { month: 'long', day: 'numeric' };
+    if (d.getFullYear() !== now.getFullYear()) opts.year = 'numeric';
+    return d.toLocaleDateString('en-US', opts);
+  }
+
+  // Ranks conversations against a spoken description: title words count most, body text a little.
+  function findConversationsByVoice(query) {
+    const norm = query.toLowerCase().replace(/[^a-z0-9\s']/g, ' ').replace(/\s+/g, ' ').trim();
+    const STOP = new Set(['the','and','about','that','this','one','conversation','conversations','chat','chats','with','our','from','were','was','had','have','talking','talked','discussing','discussion','regarding','concerning','please','jeeves','switch','change','last','week','yesterday','today','earlier','some','those','these','for','you','your','can','could','would','let','lets']);
+    const words = norm.split(' ').map(w => w.replace(/'s$/, '')).filter(w => w.length > 2 && !STOP.has(w));
+    const pool = state.conversations.filter(c => (c.history || []).length > 0);
+    if (!words.length) {
+      if (/\b(last|latest|recent|previous)\b/.test(norm)) {
+        return pool.filter(c => c.id !== state.activeId).sort((a, b) => convoLastAddedAt(b) - convoLastAddedAt(a)).slice(0, 3);
+      }
+      return [];
+    }
+    const stem = (w) => (w.length > 4 ? w.replace(/(ing|es|s)$/, '') : w);
+    return pool.map(c => {
+      const title = (c.title || '').toLowerCase();
+      const body = (c.history || []).map(t => (t.parts || []).map(p => p.text || '').join(' ')).join(' ').toLowerCase();
+      let score = 0;
+      for (const w of words) {
+        const s = stem(w);
+        if (title.includes(s)) score += 3;
+        if (body.includes(s)) score += 1;
+      }
+      return { c, score };
+    }).filter(x => x.score > 0)
+      .sort((a, b) => b.score - a.score || convoLastAddedAt(b.c) - convoLastAddedAt(a.c))
+      .slice(0, 3).map(x => x.c);
+  }
+
+  // Returns true if the utterance belonged to the switching dialogue (so it is not sent to the model).
+  function handleConversationSwitch(text) {
+    const norm = text.toLowerCase().replace(/[.,!?;:"]/g, ' ').replace(/\s+/g, ' ').trim();
+    const hon = state.honorific;
+    const say = (t) => { if (isAutoSpeakEnabled) speak(t); };
+    const consume = () => { inputEl.value = ''; autoResizeInput(); overheardTrimmed = false; return true; };
+
+    // ---- Listing the options ----
+    const wantsOptions = /\boptions\b|\bchoices\b|what (do|have) i (have|got)|which ones|what are (they|my|the)|read (them|me|out)|remind me|list (them|my|the|all)|show me (them|my|the)/.test(norm);
+    const wantsMore = !!(switchDialog && switchDialog.listed) && /^(more|next|the next|go on|continue|older|keep going|and more)\b/.test(norm);
+    const pickIndex = () => {
+      const ORD = { first: 0, second: 1, third: 2, fourth: 3, fifth: 4, '1st': 0, '2nd': 1, '3rd': 2, '4th': 3, '5th': 4 };
+      const NUM = { one: 0, two: 1, three: 2, four: 3, five: 4, '1': 0, '2': 1, '3': 2, '4': 3, '5': 4 };
+      let m = norm.match(/\b(first|second|third|fourth|fifth|1st|2nd|3rd|4th|5th)\b/);
+      if (m) return ORD[m[1]];
+      m = norm.match(/^(?:(?:number|option|choice|the)\s+)?(one|two|three|four|five|[1-5])(?:\s+(?:please|one))?$/);
+      return m ? NUM[m[1]] : -1;
+    };
+    const listOptions = (offset) => {
+      const all = state.conversations
+        .filter(c => (c.history || []).length > 0 && c.id !== state.activeId)
+        .sort((a, b) => convoLastAddedAt(b) - convoLastAddedAt(a));
+      const page = all.slice(offset, offset + 5);
+      if (!page.length) {
+        say(offset ? `That is all of them, ${hon}.` : `I'm afraid there are no other conversations on file, ${hon}.`);
+        if (offset && switchDialog) switchDialog.at = Date.now(); else switchDialog = null;
+        return consume();
+      }
+      const nums = ['One', 'Two', 'Three', 'Four', 'Five'];
+      const spoken = page.map((c, i) => `${nums[i]}, ${c.title}, ${briefWhen(convoLastAddedAt(c))}.`).join(' ');
+      const more = all.length > offset + 5 ? ' Or say more for older ones.' : '';
+      switchDialog = { stage: 'asking', candidates: [], idx: 0, misses: 0, at: Date.now(), listed: page, offset };
+      say(`${offset ? 'The next ones' : 'Your most recent conversations'}, ${hon}. ${spoken} Which would you like? Say its number or its name.${more}`);
+      return consume();
+    };
+
+    if (switchDialog && Date.now() - switchDialog.at > 90000) switchDialog = null;   // went stale
+
+    const offer = () => {
+      const d = switchDialog;
+      const c = d.candidates[d.idx];
+      if (!c) {
+        switchDialog = { stage: 'asking', candidates: [], idx: 0, misses: 1, at: Date.now(), listed: d.listed, offset: d.offset };
+        say(`I have no further candidates, ${hon}. Perhaps you might describe it differently?`);
+        return consume();
+      }
+      d.stage = 'confirming'; d.misses = 0; d.at = Date.now();
+      say(`I found ${d.idx ? 'another' : 'one'} titled ${c.title}, begun ${spokenWhen(convoStartedAt(c))}, and its last entry was ${spokenWhen(convoLastAddedAt(c))}. Shall I switch to it, ${hon}?`);
+      return consume();
+    };
+
+    const runSearch = (query) => {
+      const prevMisses = switchDialog ? switchDialog.misses : 0;
+      const cands = findConversationsByVoice(query);
+      if (!cands.length) {
+        if (prevMisses >= 1) {
+          switchDialog = null;
+          say(`I'm afraid I cannot find it, ${hon}. We shall stay as we are.`);
+        } else {
+          switchDialog = { stage: 'asking', candidates: [], idx: 0, misses: 1, at: Date.now() };
+          say(`I'm afraid I can't find a conversation matching that, ${hon}. Might you try different words?`);
+        }
+        return consume();
+      }
+      if (cands[0].id === state.activeId) {
+        switchDialog = null;
+        say(`We are already in that conversation, ${hon}.`);
+        return consume();
+      }
+      switchDialog = { stage: 'confirming', candidates: cands, idx: 0, misses: 0, at: Date.now() };
+      return offer();
+    };
+
+    if (switchDialog && /\b(never ?mind|cancel|forget it|stay here|stay put|leave it)\b/.test(norm)) {
+      switchDialog = null;
+      say(`Very good, ${hon}. We shall remain where we are.`);
+      return consume();
+    }
+
+    if (switchDialog && switchDialog.stage === 'confirming') {
+      if (/^(yes|yeah|yep|yup|sure|certainly|correct|affirmative|indeed|please do|do it|go ahead|by all means|that'?s (the one|right|it)|that is (the one|right))\b/.test(norm)) {
+        const c = switchDialog.candidates[switchDialog.idx];
+        switchDialog = null;
+        switchToConversation(c.id);
+        say(`Very good, ${hon}. We are now in ${c.title}.`);
+        return consume();
+      }
+      if (/^(no|nope|nah|not that one|wrong|next|the other|another|try another)\b/.test(norm)) {
+        switchDialog.idx++;
+        return offer();
+      }
+      if (++switchDialog.misses >= 2) { switchDialog = null; return false; }   // not part of the dialogue: treat as an ordinary message
+      say(`Forgive me, ${hon}. Was that a yes or a no?`);
+      return consume();
+    }
+
+    if (switchDialog && switchDialog.stage === 'asking') {
+      if (wantsMore) return listOptions((switchDialog.offset || 0) + 5);
+      if (wantsOptions) return listOptions(0);
+      if (switchDialog.listed) {
+        const i = pickIndex();
+        if (i >= 0 && i < switchDialog.listed.length) {
+          switchDialog.candidates = [switchDialog.listed[i]];
+          switchDialog.idx = 0;
+          return offer();
+        }
+      }
+      return runSearch(norm);
+    }
+
+    // Starting a new dialogue
+    if (!switchDialog && norm.split(' ').length <= 12 && /\b(conversations?|chats?)\b/.test(norm) && wantsOptions) {
+      switchDialog = { stage: 'asking', candidates: [], idx: 0, misses: 0, at: Date.now() };
+      return listOptions(0);
+    }
+    const isQuestion = /^(how|why|what|where|when|who|which|can you explain|do you)\b/.test(norm);
+    if (norm.split(' ').length <= 14 && !isQuestion &&
+        /\b(switch|change|swap|go)\b/.test(norm) && /\b(conversations?|chats?)\b/.test(norm)) {
+      const named = norm.match(/\b(?:about|called|titled|named|regarding|concerning)\s+(.+)$/) ||
+                    norm.match(/\b(?:switch|change|swap|go)\s+(?:over\s+)?to\s+(?:the\s+|our\s+|my\s+)?(.+?)\s+(?:conversation|chat)\b/);
+      if (named) return runSearch(named[1]);
+      switchDialog = { stage: 'asking', candidates: [], idx: 0, misses: 0, at: Date.now() };
+      say(`Certainly, ${hon}. Which conversation would you like? You may also ask for the options.`);
+      return consume();
+    }
+    return false;
+  }
+
   async function sendMessage(){
     primeAudioSession(); // Prime the session immediately
     stopListening();
     const text = inputEl.value.trim();
     if (!text && pendingAttachments.length === 0) return;
+    if (pendingAttachments.length === 0 && handleConversationSwitch(text)) return;   // voice conversation switching
 
     // References are read ONLY when explicitly asked for ("References", "read the references", ...).
     // Anything else, including "yes", goes to the model as a normal message.
@@ -4113,6 +4432,7 @@ async function submitUserSuggestion() {
     'Pause after “Jeeves” and he will answer',
     'Saying “Jeeves” mid-sentence is safe',
     'Say “References” to hear his sources',
+    'Say “Let’s switch conversations” to change topics',
     'Say “Yes, Jeeves” to accept his suggestion',
     'Say “That will be all” to dismiss him',
     '“Stop listening” or “You may retire” also work',
@@ -4175,7 +4495,7 @@ async function submitUserSuggestion() {
   // Bare-name trigger: "Jeeves" (or a common mis-hearing) only sends the message
   // if it is the last thing said AND nothing more follows for a moment.
   const NAME_STRONG_REGEX = /\b(?:jeeves|jeeve|jeevs|jeves|geeves|geeve)s?[\s.,!?]*$/i;   // rare words: unlikely to be real speech
-  const NAME_WEAK_REGEX   = /\b(?:chiefs?|jeans|teams|jesus|sheaves)[\s.,!?]*$/i;          // ordinary words: demand a longer pause
+  const NAME_WEAK_REGEX   = /\b(?:chiefs?|jeans|teams|jeeps|jesus|sheaves)[\s.,!?]*$/i;          // ordinary words: demand a longer pause
   const NAME_SILENCE_MS = 1500;
   const NAME_WEAK_SILENCE_MS = 2500;
   let nameTimer = null;
@@ -6746,12 +7066,14 @@ Return ONLY a JSON object mapping each character name to { "pitch": number, "rat
           <path d="M59,62 L51,79 C51,79 53,79 55,79 L60,67 L63,79 L66,67 L69,79 L72,67 L75,79 L77,79 L79,62 Z" fill="#8c642d"/>
         </svg>
       </button>
+      <button id="sync-now-btn" class="archive-btn" type="button" title="Sync conversations with the cloud (push and pull)" style="padding:7px 12px;">⟳</button>
       <button id="archive-new-chat-btn" class="archive-btn" type="button" title="Start new conversation" style="padding:7px 12px;">＋</button>
     `;
     archiveContent.appendChild(toolbar);
 
     toolbar.querySelector('#refine-titles-btn')?.addEventListener('click', refineAllTitles);
     toolbar.querySelector('#archive-new-chat-btn')?.addEventListener('click', startNewChat);
+    toolbar.querySelector('#sync-now-btn')?.addEventListener('click', e => syncNow(e.currentTarget));
 
     const listContainer = document.createElement('div');
     listContainer.className = 'archive-list';

@@ -2661,3 +2661,24 @@ footer#composer {
   text-align: center;
   margin: -6px 0 16px;
 }
+
+/* ---- Tables: real table on wide screens, cards on narrow ---- */
+.bubble .table-wrap { overflow-x: auto; margin: 10px 0; -webkit-overflow-scrolling: touch; }
+.bubble table { border-collapse: collapse; width: 100%; font-size: 0.92em; }
+.bubble th, .bubble td { padding: 8px 12px; border: 1px solid var(--hairline); text-align: left; vertical-align: top; }
+.bubble thead th { background: var(--ink-panel-2); color: var(--brass-bright); font-family: var(--font-ui); font-weight: 600; }
+.bubble tbody th { font-weight: 600; }
+.bubble tbody tr:nth-child(even) { background: rgba(127, 127, 127, 0.06); }
+
+@media (max-width: 640px) {
+  .bubble .table-wrap { overflow: visible; }
+  .bubble table, .bubble tbody, .bubble tr, .bubble tbody th, .bubble td { display: block; width: 100%; box-sizing: border-box; }
+  .bubble thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .bubble tbody tr, .bubble tbody tr:nth-child(even) { margin: 0 0 12px; border: 1px solid var(--hairline); border-radius: 10px; overflow: hidden; background: none; }
+  .bubble tbody th { background: var(--ink-panel-2); border: 0; border-bottom: 1px solid var(--hairline); text-align: left; }
+  .bubble td { border: 0; border-bottom: 1px solid var(--hairline); }
+  .bubble td:last-child { border-bottom: 0; }
+  .bubble td::before { content: attr(data-label); display: block; margin-bottom: 4px; text-align: left; font-weight: 600; font-size: 0.85em; color: var(--mist); }
+  .bubble td[data-label=""]::before { display: none; }
+  .bubble td .cell-content { display: block; text-align: right; }
+}
