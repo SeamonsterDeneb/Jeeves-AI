@@ -2746,3 +2746,13 @@ textarea.archive-input {
   background: #232a26;
   color: #f4efe3;
 }
+
+#convo-find { display: flex; flex: 1; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; }
+#convo-find-input { flex: 1; min-width: 0; max-width: 260px; font-size: 16px; padding: 3px 8px; border: 1px solid var(--hairline); border-radius: 8px; background: transparent; color: inherit; }
+#convo-find-count { font-size: 12px; color: var(--mist); white-space: nowrap; }
+#convo-find button { padding: 4px 9px; border: 1px solid var(--hairline); border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }
+mark.find-hit { background: #f3dc8b; color: #222; }
+mark.find-hit.current { background: #e8953a; }
+
+.archive-timestamp.has-snippets { display: flex !important; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.snippet-tile { flex: 1 1 130px; min-width: 0; text-align: left; font: inherit; color: inherit; background: transparent; border: 1px solid var(--brass); border-radius: 8px; padding: 6px 8px; cursor: pointer; overflow-wrap: anywhere; }

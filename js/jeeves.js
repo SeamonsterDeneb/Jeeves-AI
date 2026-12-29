@@ -4291,7 +4291,8 @@ async function submitUserSuggestion() {
         renderMarkdownInto(modelBubble, fullText);
       }
 
-      const proposalJsons = [...fullText.matchAll(/\[PROPOSE_CHANGE:(\{[\s\S]*?\})\]/g)].map(m => m[1]);
+      const proposalJsons = (fullText.match(/\[PROPOSE_CHANGE:\{[\s\S]*?\}\]/g) || [])
+        .map(tag => tag.slice('[PROPOSE_CHANGE:'.length, -1));
       if (proposalJsons.length) {
         fullText = fullText.replace(/\s*\[PROPOSE_CHANGE:\{[\s\S]*?\}\]/g, '').trim();
         renderMarkdownInto(modelBubble, fullText);
@@ -4445,7 +4446,8 @@ async function submitUserSuggestion() {
     } finally {
       stopThinkingAnimation();
       sendBtn.disabled = false;
-      inputEl.focus();
+      // Refocus only with a mouse or trackpad, so phones don't pop up the keyboard
+      if (window.matchMedia('(pointer: fine)').matches) inputEl.focus();
       // Safety net: if nothing is speaking (error, empty reply), don't leave attendant mode deaf.
       if (attendantMode && !isRecognitionActive && !isSpeaking && speechQueue.length === 0) startListening();
     }
@@ -7115,6 +7117,97 @@ Return ONLY a JSON object mapping each character name to { "pitch": number, "rat
     }
   }
 
+  // ---------- Find within a conversation ----------
+  let findHits = [];
+  let findAt = 0;
+
+  function clearFind() {
+    if (chatEl) chatEl.querySelectorAll('mark.find-hit').forEach(mark => {
+      const parent = mark.parentNode;
+      parent.replaceChild(document.createTextNode(mark.textContent), mark);
+      parent.normalize();
+    });
+    findHits = [];
+    document.getElementById('convo-find-count').textContent = '';
+  }
+
+  function runFind() {
+    clearFind();
+    const term = document.getElementById('convo-find-input').value.toLowerCase();
+    if (!term || !chatEl) return;
+    chatEl.querySelectorAll('.msg-row .bubble').forEach(bubble => {
+      const walker = document.createTreeWalker(bubble, NodeFilter.SHOW_TEXT);
+      const nodes = [];
+      while (walker.nextNode()) nodes.push(walker.currentNode);
+      nodes.forEach(node => {
+        let rest = node;
+        let at = rest.nodeValue.toLowerCase().indexOf(term);
+        while (at >= 0) {
+          const hit = rest.splitText(at);
+          rest = hit.splitText(term.length);
+          const mark = document.createElement('mark');
+          mark.className = 'find-hit';
+          hit.parentNode.replaceChild(mark, hit);
+          mark.appendChild(hit);
+          findHits.push(mark);
+          at = rest.nodeValue.toLowerCase().indexOf(term);
+        }
+      });
+    });
+    document.getElementById('convo-find-count').textContent = findHits.length ? '' : 'none';
+  }
+
+  function showHit(n) {
+    if (!findHits.length) return;
+    findAt = (n + findHits.length) % findHits.length;
+    findHits.forEach((mark, i) => mark.classList.toggle('current', i === findAt));
+    findHits[findAt].scrollIntoView({ block: 'center' });
+    document.getElementById('convo-find-count').textContent = (findAt + 1) + ' of ' + findHits.length;
+  }
+
+  function stepFind(direction) {
+    // Search again if the conversation has been redrawn since last time
+    if (!findHits.length || !chatEl.contains(findHits[0])) { runFind(); showHit(direction > 0 ? 0 : -1); }
+    else showHit(findAt + direction);
+  }
+
+  // Which match in the conversation looks most like the tapped snippet?
+  function bestHit(snippet) {
+    const plain = s => s.toLowerCase().replace(/[^a-z0-9\s]/g, '');
+    const wanted = plain(snippet).split(/\s+/).filter(w => w.length > 2);
+    let best = 0, bestScore = -1;
+    findHits.forEach((mark, i) => {
+      const bubble = mark.closest('.bubble');
+      const range = document.createRange();
+      range.setStart(bubble, 0);
+      range.setEndBefore(mark);
+      const at = range.toString().length;
+      const nearby = plain(bubble.textContent.slice(Math.max(0, at - 60), at + 60));
+      const score = wanted.filter(w => nearby.indexOf(w) >= 0).length;
+      if (score > bestScore) { best = i; bestScore = score; }
+    });
+    return best;
+  }
+
+  const findInput = document.getElementById('convo-find-input');
+  findInput.addEventListener('input', () => { runFind(); showHit(0); });
+  findInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); stepFind(e.shiftKey ? -1 : 1); }
+  });
+  document.getElementById('convo-find-prev').addEventListener('click', () => stepFind(-1));
+  document.getElementById('convo-find-next').addEventListener('click', () => stepFind(1));
+
+  // Tapping a snippet in the Archives opens that conversation at that spot
+  document.addEventListener('click', (e) => {
+    const tile = e.target.closest('.snippet-tile');
+    if (!tile) return;
+    const id = tile.closest('.archive-row').dataset.id;
+    const term = document.getElementById('search-archives').value;
+    switchToConversation(id);
+    findInput.value = term;
+    setTimeout(() => { runFind(); showHit(bestHit(tile.textContent)); }, 150);
+  });
+
   function switchToConversation(id){
     const convo = state.conversations.find(c => c.id === id);
     if (!convo) return;
@@ -7205,7 +7298,13 @@ Return ONLY a JSON object mapping each character name to { "pitch": number, "rat
       const term = e.target.value.toLowerCase();
       const rows = Array.from(listContainer.querySelectorAll('.archive-row'));
       if (!term) {
-        rows.forEach(r => { r.style.display = 'flex'; r.querySelector('.archive-timestamp').style.display = 'block'; });
+        rows.forEach(r => {
+          r.style.display = 'flex';
+          r.style.order = '';
+          const ts = r.querySelector('.archive-timestamp');
+          ts.classList.remove('has-snippets');
+          if (ts.dataset.stamp) ts.innerHTML = ts.dataset.stamp;
+        });
         return;
       }
       const results = rows.map(row => {
@@ -7218,7 +7317,7 @@ Return ONLY a JSON object mapping each character name to { "pitch": number, "rat
         }));
 
         const pattern = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        const matches = [...plainText.toLowerCase().matchAll(new RegExp(pattern, 'g'))];
+        const matches = plainText.toLowerCase().match(new RegExp(pattern, 'g')) || [];
         return { row, plainText, count: matches.length, convo };
       }).filter(r => r.count > 0);
 
@@ -7238,9 +7337,11 @@ Return ONLY a JSON object mapping each character name to { "pitch": number, "rat
             const safe = words.slice(start, end).join(' ').split(splitter)
               .map((part, n) => n % 2 ? `<strong>${escapeHtml(part)}</strong>` : escapeHtml(part))
               .join('');
-            snippets.push('...' + safe + '...');          }
+            snippets.push('<button type="button" class="snippet-tile">...' + safe + '...</button>');          }
         });
-        ts.innerHTML = snippets.join('<br>');
+        if (!ts.dataset.stamp) ts.dataset.stamp = ts.innerHTML;
+        ts.classList.add('has-snippets');
+        ts.innerHTML = snippets.join('');
       });
       rows.filter(r => !results.find(res => res.row === r)).forEach(r => r.style.display = 'none');
     }); }

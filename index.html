@@ -73,6 +73,12 @@
     </div>
     <div class="composer-label-row">
       <label for="input">Instructions</label>
+      <div id="convo-find" role="search">
+        <input type="search" id="convo-find-input" placeholder="Find…" aria-label="Find in this conversation">
+        <span id="convo-find-count" aria-live="polite"></span>
+        <button type="button" id="convo-find-prev" aria-label="Previous match">▲</button>
+        <button type="button" id="convo-find-next" aria-label="Next match">▼</button>
+      </div>
       <span id="suggestion-banner-container" style="font-size: 13px; font-weight: normal; display: none;">
         <a href="#" id="suggestion-link-trigger" style="color: darkred; text-decoration: underline; cursor: pointer;"></a>
       </span>
