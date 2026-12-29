@@ -2682,3 +2682,67 @@ footer#composer {
   .bubble td[data-label=""]::before { display: none; }
   .bubble td .cell-content { display: block; text-align: right; }
 }
+
+.archive-row-actions { display: flex; flex-shrink: 0; gap: 10px; }
+.stamp-short { display: none; }
+
+@media (max-width: 480px) {
+  .archive-row-actions { flex-direction: column; gap: 8px; }
+}
+
+@media (max-width: 360px) {
+  .stamp-full { display: none; }
+  .stamp-short { display: inline; }
+
+  .archive-tab-nav { grid-template-columns: minmax(0, 1fr); gap: 3px; padding-bottom: 3px; }
+  .archive-tab-nav .archive-tab-btn,
+  .archive-tab-nav .archive-tab-btn:nth-child(n+3) {
+    top: 0;
+    border: 1px solid var(--hairline);
+    border-radius: 8px;
+    white-space: normal;
+  }
+  .archive-tab-nav .archive-tab-btn.active,
+  .archive-tab-nav .archive-tab-btn:nth-child(n+3).active { border: 1px solid var(--brass); }
+}
+
+textarea.archive-input {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  resize: none;
+  overflow: hidden;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 360px) {
+  .archive-panel-toolbar { flex-wrap: wrap; }
+  .archive-panel-toolbar input[type="text"] { flex: 1 0 100%; }
+}
+
+#story-book-reader-overlay.compact { overflow-y: auto; }
+#story-book-reader-overlay.compact .story-reader-stage { flex: 1 0 auto; }
+#story-book-reader-overlay.compact .story-book-page { padding: 8px 12px; }
+#story-book-reader-overlay.compact .story-page-folio { display: none; }
+#story-book-reader-overlay.compact .story-first-page-title { margin: 0 0 6px; padding-bottom: 6px; }
+#story-book-reader-overlay.compact .story-first-page-author { margin: 0 0 6px; }
+
+/* Keeps the page number at the bottom on larger screens */
+.story-book-page[style*="display: block"] { display: flex !important; }
+
+#story-loading {
+  position: fixed;
+  top: 0; right: 0; bottom: 0; left: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  text-align: center;
+  font-size: 18px;
+  font-style: italic;
+  background: #232a26;
+  color: #f4efe3;
+}

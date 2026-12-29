@@ -375,7 +375,7 @@
   }
 
   async function pushUserSettingsToCloud() {
-    if (!isAuthenticated || !window.db || !window.auth?.currentUser) return;
+    if (!isAuthenticated || !window.db || !(window.auth != null ? window.auth.currentUser : undefined)) return;
     if (!state.apiKeys.length) return;
     try {
       await window.db.collection('users').doc(window.auth.currentUser.uid).collection('settings').doc('credentials').set({
@@ -390,7 +390,7 @@
   }
 
   async function pullUserSettings() {
-    if (!window.db || !window.auth?.currentUser) return;
+    if (!window.db || !(window.auth != null ? window.auth.currentUser : undefined)) return;
     try {
       const doc = await window.db.collection('users').doc(window.auth.currentUser.uid).collection('settings').doc('credentials').get();
       if (doc.exists) {
@@ -418,7 +418,7 @@
   }
 
   async function pullCloudArchives() {
-    if (!window.db || !window.auth?.currentUser) return;
+    if (!window.db || !(window.auth != null ? window.auth.currentUser : undefined)) return;
     try {
       const snapshot = await window.db
         .collection('users')
@@ -457,7 +457,7 @@
   }
 
   async function pushStoryToCloud(id, title, rawLit, isNew) {
-    if (!isAuthenticated || !window.db || !window.auth?.currentUser) return;
+    if (!isAuthenticated || !window.db || !(window.auth != null ? window.auth.currentUser : undefined)) return;
     try {
       const user = window.auth.currentUser;
       const displayName = user.displayName || user.email || 'A family member';
@@ -481,7 +481,7 @@
   }
 
   async function pullCloudStories() {
-    if (!window.db || !window.auth?.currentUser) return;
+    if (!window.db || !(window.auth != null ? window.auth.currentUser : undefined)) return;
     try {
       await pullPrivateStories();
       const snapshot = await window.db.collection('stories').get();
@@ -523,7 +523,7 @@
   }
 
   async function pushPrivateStoryToCloud(story, rawLit) {
-    if (!isAuthenticated || !window.db || !window.auth?.currentUser) return;
+    if (!isAuthenticated || !window.db || !(window.auth != null ? window.auth.currentUser : undefined)) return;
     if (story.chapters) return pushChapteredStoryToCloud(story, []);
     try {
       await window.db.collection('users').doc(window.auth.currentUser.uid).collection('stories').doc(story.id).set({
@@ -543,7 +543,7 @@
   }
 
   async function deletePrivateStoryFromCloud(id) {
-    if (!isAuthenticated || !window.db || !window.auth?.currentUser) return;
+    if (!isAuthenticated || !window.db || !(window.auth != null ? window.auth.currentUser : undefined)) return;
     try {
       await window.db.collection('users').doc(window.auth.currentUser.uid).collection('stories').doc(id).delete();
     } catch (err) {
@@ -552,7 +552,7 @@
   }
 
   async function pullPrivateStories() {
-    if (!window.db || !window.auth?.currentUser) return;
+    if (!window.db || !(window.auth != null ? window.auth.currentUser : undefined)) return;
     try {
       const snapshot = await window.db.collection('users').doc(window.auth.currentUser.uid).collection('stories').get();
       const inCloud = new Set();
@@ -578,7 +578,7 @@
   }
 
   async function pushVoiceProfilesToCloud() {
-    if (!isAuthenticated || !window.db || !window.auth?.currentUser) return;
+    if (!isAuthenticated || !window.db || !(window.auth != null ? window.auth.currentUser : undefined)) return;
     try {
       await window.db.collection('voiceProfiles').doc('shared').set({
         profiles: state.voiceProfiles,
@@ -591,7 +591,7 @@
   }
 
   async function pullVoiceProfiles() {
-    if (!window.db || !window.auth?.currentUser) return;
+    if (!window.db || !(window.auth != null ? window.auth.currentUser : undefined)) return;
     try {
       const doc = await window.db.collection('voiceProfiles').doc('shared').get();
       if (doc.exists) {
@@ -609,7 +609,7 @@
   async function pushRecipeToCloud(recipe) {
     if (!recipe) return;
     recipe.updatedAt = Date.now();
-    if (!isAuthenticated || !window.db || !window.auth?.currentUser) return;
+    if (!isAuthenticated || !window.db || !(window.auth != null ? window.auth.currentUser : undefined)) return;
     try {
       await window.db.collection('users').doc(window.auth.currentUser.uid).collection('recipes').doc(recipe.id).set(recipe, { merge: true });
     } catch (err) {
@@ -618,7 +618,7 @@
   }
 
   async function deleteRecipeFromCloud(id) {
-    if (!isAuthenticated || !window.db || !window.auth?.currentUser) return;
+    if (!isAuthenticated || !window.db || !(window.auth != null ? window.auth.currentUser : undefined)) return;
     try {
       const userDoc = window.db.collection('users').doc(window.auth.currentUser.uid);
       await userDoc.collection('recipes').doc(id).delete();
@@ -629,7 +629,7 @@
   }
 
   async function pullCloudRecipes() {
-    if (!window.db || !window.auth?.currentUser) return;
+    if (!window.db || !(window.auth != null ? window.auth.currentUser : undefined)) return;
     try {
       const userDoc = window.db.collection('users').doc(window.auth.currentUser.uid);
       const tombRef = userDoc.collection('settings').doc('recipeBox');
@@ -725,7 +725,7 @@
 
   function deleteConvoEverywhere(id) {
     chapterStore.remove('convo:' + id);
-    if (isAuthenticated && window.db && window.auth?.currentUser) {
+    if (isAuthenticated && window.db && (window.auth != null ? window.auth.currentUser : undefined)) {
       window.db.collection('users').doc(window.auth.currentUser.uid).collection('conversations').doc(id).delete().catch(console.error);
     }
   }
@@ -901,7 +901,7 @@
   }
 
   document.getElementById('toggle-tts-btn').addEventListener('click', () => {
-    const activePage = document.querySelector('.page-content')?.innerText || "";
+    const activePage = ((found) => found != null ? found.innerText : undefined)(document.querySelector('.page-content')) || "";
     toggleTTS(activePage);
   });
 
@@ -1160,7 +1160,7 @@
     // Robustly extract and format the References section into an <ol> with unique id per item
     const refHeaders = Array.from(container.querySelectorAll('h1, h2, h3, h4, p')).filter(el => {
       const txt = el.textContent.trim();
-      return /^#*\s*(references|sources|citations|footnotes)\b/i.test(txt) || /^(references|sources|citations|footnotes)\b/i.test(el.querySelector('strong')?.textContent?.trim() || '');
+      return /^#*\s*(references|sources|citations|footnotes)\b/i.test(txt) || /^(references|sources|citations|footnotes)\b/i.test(((found) => found != null ? (found.textContent != null ? found.textContent.trim() : undefined) : undefined)(el.querySelector('strong')) || '');
     });
 
     refHeaders.forEach(headerEl => {
@@ -1735,16 +1735,19 @@
       rate: rate,
       persona: state.persona,
       gender: state.persona === 'regina' ? 'FEMALE' : 'MALE',
-      userId: window.auth?.currentUser?.uid
+      userId: (window.auth != null ? (window.auth.currentUser != null ? window.auth.currentUser.uid : undefined) : undefined)
     });
     let systemic = false;
     for (let attempt = 0; attempt < 3; attempt++) {
       if (attempt > 0) await new Promise(r => setTimeout(r, 500 * attempt));   // brief back-off before retrying
       if (typeof navigator !== 'undefined' && navigator.onLine === false) { systemic = true; break; }
       try {
+        const user = window.auth && window.auth.currentUser;
+        const headers = { 'Content-Type': 'application/json' };
+        if (user) headers.Authorization = 'Bearer ' + (await user.getIdToken());
         const resp = await fetch('https://us-central1-jeeves-login-6391e.cloudfunctions.net/synthesizeSpeech', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body
         });
         if (resp.ok) return URL.createObjectURL(await resp.blob());
@@ -1886,9 +1889,9 @@
     }, 10000);
   }
 
-  function addModelMessagePlaceholder(){
+  function addModelMessagePlaceholder(openingLine){
     const { row, bubble } = messageRow('model');
-    const phrase = `One moment, ${state.honorific}, while I ponder that request.`;
+    const phrase = openingLine || `One moment, ${state.honorific}, while I ponder that request.`;
     bubble.innerHTML = `<span class="thinking-placeholder" style="font-family:var(--font-ui); font-size:14px; color:var(--mist);">${phrase}</span>`;    
     if (chatEl) chatEl.appendChild(row);
     scrollToBottom();
@@ -2060,7 +2063,7 @@
     }
 
     if (state.apiKeys.length > 0) {
-      const activeKey = state.apiKeys[state.activeKeyIndex]?.key || state.apiKeys[0].key;
+      const activeKey = (state.apiKeys[state.activeKeyIndex] != null ? state.apiKeys[state.activeKeyIndex].key : undefined) || state.apiKeys[0].key;
       fetchModels(activeKey, state.model);
     } else if (modelSelect) {
       modelSelect.disabled = true;
@@ -2224,11 +2227,11 @@ function renderOverrides() {
     updateKeySelectors();
   };
 
-  document.getElementById('add-key-btn')?.addEventListener('click', () => {
+  { const found = document.getElementById('add-key-btn'); if (found) found.addEventListener('click', () => {
     state.apiKeys.push({ name: '', key: '' });
     renderApiKeys();
     updateKeySelectors();
-  });
+  }); }
 
   async function fetchModels(apiKey, preferredModel){
     modelSelect.disabled = true;
@@ -2344,7 +2347,7 @@ function renderOverrides() {
   }
 
   function saveSettings(){
-    const newKey = state.apiKeys[state.activeKeyIndex]?.key || '';
+    const newKey = (state.apiKeys[state.activeKeyIndex] != null ? state.apiKeys[state.activeKeyIndex].key : undefined) || '';
     const newHonorific = honorificInput.value.trim() || 'Sir';
     const selectedPersonaRadio = document.querySelector('input[name="persona"]:checked');
     const newPersona = selectedPersonaRadio ? selectedPersonaRadio.value : 'reggie';
@@ -2367,7 +2370,7 @@ function renderOverrides() {
     state.honorific = newHonorific;
     state.theme = newTheme;
     state.model = newModel;
-    state.ttsRate = parseFloat(document.getElementById('tts-rate-input')?.value) || 1.0;
+    state.ttsRate = parseFloat(((found) => found != null ? found.value : undefined)(document.getElementById('tts-rate-input'))) || 1.0;
     localStorage.setItem('jeeves_tts_rate', state.ttsRate);
 
     state.modelOverrides = {};
@@ -2509,7 +2512,7 @@ function renderOverrides() {
 
     load(rawText, storyId = 'default_story', title = '') {
       this.storyId = storyId;
-      this.storyTitle = title || (state.customStories || []).concat(state.storyCatalogue || []).find(s => s.id === storyId)?.title || document.querySelector('.reader-title, #story-reader-title')?.textContent || '';
+      this.storyTitle = title || ((found) => found != null ? found.title : undefined)((state.customStories || []).concat(state.storyCatalogue || []).find(s => s.id === storyId)) || ((found) => found != null ? found.textContent : undefined)(document.querySelector('.reader-title, #story-reader-title')) || '';
       this.lines = rawText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
       this.currentIndex = state.readerProgress[this.storyId] || 0;
       if (this.currentIndex >= this.lines.length) this.currentIndex = 0;
@@ -2558,7 +2561,7 @@ function renderOverrides() {
       state.readerProgress[story.id] = 0;
       if (!(await this.loadStory(story, true))) return false;
       this.saveProgress();
-      if (document.getElementById('story-book-reader-overlay')?.classList.contains('open')) {
+      if (((found) => found != null ? found.classList.contains('open') : undefined)(document.getElementById('story-book-reader-overlay'))) {
         openStoryBookModal({ ...story, title: chapterHeading(story) });
       }
       updateReaderBar();
@@ -2848,8 +2851,34 @@ function updateReaderBar() {
   let activeStoryBookFlip = null;
   let storyLineToPageMap = [];
 
-  function openStoryBookModal(story) {
+  function showStoryLoader() {
+    if (document.getElementById('story-loading')) return;
+    const lines = [
+      `Thumbing through the tome, ${state.honorific}…`,
+      `Moseying over to the library, ${state.honorific}. One moment.`,
+      `Smoothing out the pages, ${state.honorific}.`
+    ];
+    const loader = document.createElement('div');
+    loader.id = 'story-loading';
+    loader.setAttribute('role', 'status');
+    loader.textContent = lines[Math.floor(Math.random() * lines.length)];
+    loader.onclick = hideStoryLoader;
+    document.body.appendChild(loader);
+  }
+
+  function hideStoryLoader() {
+    const loader = document.getElementById('story-loading');
+    if (loader) loader.remove();
+  }
+
+  function openStoryBookModal(story, keepLine, painted) {
     if (!story) return;
+    if (!painted) {
+      // Let the message appear before the slow page layout begins
+      showStoryLoader();
+      setTimeout(() => openStoryBookModal(story, keepLine, true), 50);
+      return;
+    }
 
     if (activeStoryBookFlip) {
       try { activeStoryBookFlip.destroy(); } catch (e) {}
@@ -2892,13 +2921,13 @@ function updateReaderBar() {
         if (overlay.classList.contains('open')) {
           trap(overlay, e);
           if (e.key === 'Escape') overlay.querySelector('#close-story-reader').click();
-          if (e.key === 'ArrowLeft') { e.preventDefault(); activeStoryBookFlip?.flipPrev(); }
-          if (e.key === 'ArrowRight') { e.preventDefault(); activeStoryBookFlip?.flipNext(); }
+          if (e.key === 'ArrowLeft') { e.preventDefault(); if (activeStoryBookFlip) activeStoryBookFlip.flipPrev(); }
+          if (e.key === 'ArrowRight') { e.preventDefault(); if (activeStoryBookFlip) activeStoryBookFlip.flipNext(); }
         } else {
           const arc = document.getElementById('archive-overlay');
           if (arc && (arc.offsetWidth > 0 || arc.classList.contains('open'))) {
             trap(arc, e);
-            if (e.key === 'Escape') document.getElementById('close-archives')?.click();
+            if (e.key === 'Escape') { const found = document.getElementById('close-archives'); if (found) found.click(); }
           }
         }
       });
@@ -2978,9 +3007,12 @@ function updateReaderBar() {
 
     const isMobile = window.innerWidth <= 768;
     const pWidth = isMobile ? Math.min(window.innerWidth - 32, 380) : Math.min(Math.floor((window.innerWidth - 80) / 2), 440);
-    const pHeight = isMobile ? Math.min(window.innerHeight - 170, 520) : Math.min(window.innerHeight - 180, 580);
-
+    overlay.storyShown = story;
     overlay.classList.add('open');
+    overlay.classList.remove('compact');
+    const room = stageEl.clientHeight; // space between header and controls
+    const compact = room < 360 || pWidth < 260;
+    overlay.classList.toggle('compact', compact);
 
     // Parse items
     const parsedItems = lines.map((raw, idx) => {
@@ -2993,7 +3025,7 @@ function updateReaderBar() {
     // Measurement stage
     const measurePage = document.createElement('div');
     measurePage.className = 'story-book-page';
-    measurePage.style.cssText = `position:absolute; visibility:hidden; pointer-events:none; left:-9999px; top:0; width:${pWidth}px; height:${pHeight}px;`;
+    measurePage.style.cssText = `position:absolute; visibility:hidden; pointer-events:none; left:-9999px; top:0; width:${pWidth}px; height:auto;`;
 
     const measureBody = document.createElement('div');
     measureBody.className = 'story-page-body';
@@ -3007,26 +3039,40 @@ function updateReaderBar() {
     const pages = [];
     let curPageItems = [];
     let curParaEl = null;
+    const by = storyAuthor(story);
 
-    function resetMeasure(isFirstPage = false) {
-      measureBody.innerHTML = '';
-      curParaEl = null;
-      if (isFirstPage) {
-        const titleEl = document.createElement('h1');
-        titleEl.className = 'story-first-page-title';
-        titleEl.textContent = story.title;
-        measureBody.appendChild(titleEl);
-        const by = storyAuthor(story);
-        if (by) {
-          const byEl = document.createElement('div');
-          byEl.className = 'story-first-page-author';
-          byEl.textContent = 'by ' + by;
-          measureBody.appendChild(byEl);
-        }
-      }
+    function addFront(box, parts) {
+      parts.forEach(part => {
+        const el = document.createElement(part === 'title' ? 'h1' : 'div');
+        el.className = 'story-first-page-' + part;
+        el.textContent = part === 'title' ? story.title : 'by ' + by;
+        box.appendChild(el);
+      });
     }
 
-    resetMeasure(true);
+    function resetMeasure() {
+      measureBody.innerHTML = '';
+      curParaEl = null;
+    }
+
+    // Page height: the space available, but never less than the title or about 3 lines
+    addFront(measureBody, ['title']);
+    const titleRoom = measurePage.offsetHeight;
+    const lineH = parseFloat(getComputedStyle(measurePage).lineHeight) || 25;
+    const pHeight = Math.max(titleRoom, Math.ceil(lineH * 3) + 18, Math.min(room, isMobile ? 520 : 580));
+    measurePage.style.height = pHeight + 'px';
+
+    // Title and author share a page if they fit, otherwise one page each
+    const front = [by ? ['title', 'author'] : ['title']];
+    resetMeasure();
+    addFront(measureBody, front[0]);
+    if (by && measureBody.scrollHeight > measureBody.clientHeight + 2) {
+      front[0] = ['title'];
+      front[1] = ['author'];
+      pages.push([]);
+      resetMeasure();
+      addFront(measureBody, front[1]);
+    }
 
     for (let i = 0; i < parsedItems.length; i++) {
       const item = parsedItems[i];
@@ -3048,7 +3094,7 @@ function updateReaderBar() {
       p.appendChild(span);
 
       // Check overflow
-      if (measureBody.scrollHeight > measureBody.clientHeight) {
+      if (measureBody.scrollHeight > measureBody.clientHeight + 2) {
         span.remove();
         if (createdNewP) p.remove();
 
@@ -3069,7 +3115,7 @@ function updateReaderBar() {
 
           for (let w = 1; w < words.length; w++) {
             testSpan.textContent = words.slice(0, w).join(' ') + ' ';
-            if (measureBody.scrollHeight <= measureBody.clientHeight) {
+            if (measureBody.scrollHeight <= measureBody.clientHeight + 2) {
               fitWordCount = w;
             } else {
               break;
@@ -3104,7 +3150,8 @@ function updateReaderBar() {
           continue;
         }
 
-        if (curPageItems.length > 0) {
+        // Turn the page if it already holds text, a title or an author
+        if (curPageItems.length > 0 || measureBody.querySelector('h1, .story-first-page-author')) {
           pages.push(curPageItems);
           curPageItems = [];
           resetMeasure(false);
@@ -3128,19 +3175,7 @@ function updateReaderBar() {
       const bodyEl = document.createElement('div');
       bodyEl.className = 'story-page-body';
 
-      if (pIdx === 0) {
-        const titleEl = document.createElement('h1');
-        titleEl.className = 'story-first-page-title';
-        titleEl.textContent = story.title;
-        bodyEl.appendChild(titleEl);
-        const by = storyAuthor(story);
-        if (by) {
-          const byEl = document.createElement('div');
-          byEl.className = 'story-first-page-author';
-          byEl.textContent = 'by ' + by;
-          bodyEl.appendChild(byEl);
-        }
-      }
+      if (front[pIdx]) addFront(bodyEl, front[pIdx]);
 
       let currentPara = null;
 
@@ -3177,12 +3212,14 @@ function updateReaderBar() {
       // Tap on page turns forward or backward when paused
       pageEl.addEventListener('click', (e) => {
         if (JeevesReader.isPlaying && e.target.closest('.book-sentence')) return;
+        // A corner click has already started a turn, so don't start a second one
+        if (activeStoryBookFlip && activeStoryBookFlip.getState() === 'flipping') return;
         const rect = pageEl.getBoundingClientRect();
         const clickX = e.clientX - rect.left;
         if (clickX < rect.width * 0.35) {
-          activeStoryBookFlip?.flipPrev();
+          if (activeStoryBookFlip) activeStoryBookFlip.flipPrev();
         } else {
-          activeStoryBookFlip?.flipNext();
+          if (activeStoryBookFlip) activeStoryBookFlip.flipNext();
         }
       });
 
@@ -3195,7 +3232,7 @@ function updateReaderBar() {
       bookEl.appendChild(pageEl);
     });
 
-    const initialLine = JeevesReader.currentIndex || 0;
+    const initialLine = typeof keepLine === 'number' ? keepLine : (JeevesReader.currentIndex || 0);
     const initialPage = (typeof storyLineToPageMap[initialLine] === 'object' ? storyLineToPageMap[initialLine].startPage : storyLineToPageMap[initialLine]) || 0;
 
     // Blank temporary clones created on single-page backside turns
@@ -3223,9 +3260,21 @@ function updateReaderBar() {
             usePortrait: isMobile,
             disableFlipByClick: true,
             maxShadowOpacity: 0.25,
-            mobileScrollSupport: false
+            mobileScrollSupport: true
           });
         activeStoryBookFlip.loadFromHTML(bookEl.querySelectorAll('.story-book-page'));
+
+        // Let the app's own page turns through the library's corner-click filter
+        const book = activeStoryBookFlip;
+        ['flip', 'flipNext', 'flipPrev'].forEach(name => {
+          const original = book[name].bind(book);
+          book[name] = (...args) => {
+            const settings = book.getSettings();
+            settings.disableFlipByClick = false;
+            original(...args);
+            settings.disableFlipByClick = true;
+          };
+        });
 
         overlay.querySelector('#story-reader-prev').onclick = () => activeStoryBookFlip.flipPrev();
         overlay.querySelector('#story-reader-next').onclick = () => activeStoryBookFlip.flipNext();
@@ -3233,14 +3282,42 @@ function updateReaderBar() {
       } catch (e) {
         console.warn('Story reader initialization skipped:', e);
       }
+      hideStoryLoader();
+      updateReaderBar();
     }, 60);
+  } else {
+    hideStoryLoader();
   }
 }
 
+// Re-flow the pages after a zoom, resize or rotation, keeping the reader's place
+let storyResizeTimer;
+let storyWindowSize = window.innerWidth + 'x' + window.innerHeight;
+window.addEventListener('resize', () => {
+  clearTimeout(storyResizeTimer);
+  storyResizeTimer = setTimeout(() => {
+    const size = window.innerWidth + 'x' + window.innerHeight;
+    if (size === storyWindowSize) return;
+    storyWindowSize = size;
+    const overlay = document.getElementById('story-book-reader-overlay');
+    if (!overlay || !overlay.classList.contains('open') || !activeStoryBookFlip) return;
+    let line = JeevesReader.currentIndex || 0;
+    if (!JeevesReader.isPlaying) {
+      const page = activeStoryBookFlip.getCurrentPageIndex();
+      const found = storyLineToPageMap.findIndex(m => m && m.endPage >= page);
+      if (found >= 0) line = found;
+    }
+    openStoryBookModal(overlay.storyShown, line);
+  }, 300);
+});
+
 function flipToStoryPage(targetPage) {
   if (!activeStoryBookFlip || targetPage === undefined) return;
+  // Ignore a repeat request while that same turn is still under way
+  if (activeStoryBookFlip.getState() === 'flipping' && activeStoryBookFlip.storyTarget === targetPage) return;
+  activeStoryBookFlip.storyTarget = targetPage;
   const curPage = activeStoryBookFlip.getCurrentPageIndex();
-  const isPortrait = activeStoryBookFlip.getOrientation() === 'portrait' || window.innerWidth <= 768;
+  const isPortrait = activeStoryBookFlip.getOrientation() === 'portrait';
   if (isPortrait) {
     if (curPage !== targetPage) activeStoryBookFlip.flip(targetPage);
   } else {
@@ -3510,7 +3587,7 @@ async function submitUserSuggestion() {
   }
 
   async function syncConvoToCloud(convo) {
-    if (!isAuthenticated || !window.db || !window.auth?.currentUser || !convo) return;
+    if (!isAuthenticated || !window.db || !(window.auth != null ? window.auth.currentUser : undefined) || !convo) return;
     const payload = prepareConvoForSync(convo);
     if (!payload) return;
     try {
@@ -3543,7 +3620,7 @@ async function submitUserSuggestion() {
       const b = document.getElementById('sync-now-btn') || btn;
       if (b) b.textContent = label;
     };
-    if (!isAuthenticated || !window.db || !window.auth?.currentUser) {
+    if (!isAuthenticated || !window.db || !(window.auth != null ? window.auth.currentUser : undefined)) {
       show('Sign in first'); reset('', 2500); return;
     }
     syncInFlight = true;
@@ -3645,7 +3722,7 @@ async function submitUserSuggestion() {
     }
     try { localStorage.setItem(LS_KEY_ACTIVE, state.activeId); } catch(e){}
 
-    if (isAuthenticated && window.db && window.auth?.currentUser) {
+    if (isAuthenticated && window.db && (window.auth != null ? window.auth.currentUser : undefined)) {
       clearTimeout(cloudSyncTimer);
       cloudSyncTimer = setTimeout(() => {
         const activeConvo = state.conversations.find(c => c.id === state.activeId);
@@ -3685,7 +3762,7 @@ async function submitUserSuggestion() {
     let count = 3, growing = true;
     el.textContent = phrase + '...';
     thinkingInterval = setInterval(() => {
-      const maxW = el.clientWidth || el.parentElement?.clientWidth || 0;
+      const maxW = el.clientWidth || (el.parentElement != null ? el.parentElement.clientWidth : undefined) || 0;
       if (growing) {
         count++;
         el.textContent = phrase + '.'.repeat(count);
@@ -3760,7 +3837,7 @@ async function submitUserSuggestion() {
         });
         if (!resp.ok) { console.warn('Image description failed:', resp.status, await resp.text()); descriptions.push(''); continue; }
         const data = await resp.json();
-        descriptions.push((data.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('').trim());
+        descriptions.push(((data.candidates != null ? (data.candidates[0] != null ? (data.candidates[0].content != null ? data.candidates[0].content.parts : undefined) : undefined) : undefined) || []).filter(p => !p.thought).map(p => p.text || '').join('').trim());
       } catch (e) { console.warn('Image description error:', e); descriptions.push(''); }
     }
     if (descriptions.some(Boolean)) {
@@ -4040,19 +4117,21 @@ async function submitUserSuggestion() {
     };
     state.history.push(userTurn);
     addUserMessage(text, userTurn.images);
+    const lookingLine = imageAttachments.length > 0
+      ? `Allow me to look over your ${imageAttachments.length > 1 ? 'pictures' : 'picture'}, ${state.honorific}.`
+      : '';
+    const { bubble: modelBubble, phrase: stallPhrase } = addModelMessagePlaceholder(lookingLine);
+    if (isAutoSpeakEnabled) {
+      stopSpeech();
+      speak(stallPhrase);
+    }
     if (imageAttachments.length > 0) {
       await describeTurnImages(userTurn, text);
     }
     persistHistory();
 
     const usedModel = getModelForConvoType(state.convoType);
-    const { bubble: modelBubble, phrase: stallPhrase } = addModelMessagePlaceholder();
-    if (isAutoSpeakEnabled) {
-      stopSpeech();
-      speak(stallPhrase);
-    }
     startThinkingAnimation();
-    
     startStallPhrases(modelBubble);
 
     // Ensure the placeholder is visible for at least 1500ms
@@ -4795,7 +4874,7 @@ async function submitUserSuggestion() {
         : `<em>The Book of Jeeves is currently blank, ${escapeHtml(state.honorific)}. Notes provided in copy-blocks will appear here automatically.</em>`;
       archiveContent.appendChild(emptyMsg);
       archiveOverlay.classList.add('open');
-      toolbar.querySelector('#search-book')?.focus();
+      { const found = toolbar.querySelector('#search-book'); if (found) found.focus(); }
       return;
     }
 
@@ -4938,7 +5017,7 @@ async function submitUserSuggestion() {
       const resp = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
       if (!resp.ok) return;
       const data = await resp.json();
-      const aiTitle = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim().replace(/^["']|["']$/g, '');
+      const aiTitle = (data.candidates != null ? (data.candidates[0] != null ? (data.candidates[0].content != null ? (data.candidates[0].content.parts != null ? (data.candidates[0].content.parts[0] != null ? (data.candidates[0].content.parts[0].text != null ? data.candidates[0].content.parts[0].text.trim().replace(/^["']|["']$/g, '') : undefined) : undefined) : undefined) : undefined) : undefined) : undefined);
       if (aiTitle && aiTitle.length > 2) {
         recipe.title = aiTitle;
         recipe.category = categorizeRecipeText(aiTitle, recipe.text);
@@ -5078,7 +5157,7 @@ async function submitUserSuggestion() {
     sousChef.recognition = rec;
 
     rec.onresult = (e) => {
-      const text = e.results[0]?.[0]?.transcript?.trim().toLowerCase() || '';
+      const text = (e.results[0] != null ? (e.results[0][0] != null ? (e.results[0][0].transcript != null ? e.results[0][0].transcript.trim().toLowerCase() : undefined) : undefined) : undefined) || '';
       handleSousChefCommand(text);
     };
 
@@ -5487,7 +5566,7 @@ async function submitUserSuggestion() {
         : `<em>The Recipe Box is currently empty, ${escapeHtml(state.honorific)}. Recipes shared in Culinary Advice mode will be filed here automatically.</em>`;
       archiveContent.appendChild(emptyMsg);
       archiveOverlay.classList.add('open');
-      toolbar.querySelector('#search-recipes')?.focus();
+      { const found = toolbar.querySelector('#search-recipes'); if (found) found.focus(); }
       return;
     }
 
@@ -5603,14 +5682,14 @@ async function submitUserSuggestion() {
     });
 
     // Save Category Modifications on Change
-    card.querySelector('.recipe-cat-select')?.addEventListener('change', (e) => {
+    { const found = card.querySelector('.recipe-cat-select'); if (found) found.addEventListener('change', (e) => {
       recipe.category = e.target.value;
       pushRecipeToCloud(recipe);
       try { localStorage.setItem(LS_KEY_RECIPES, JSON.stringify(state.recipes)); } catch(err){}
       renderRecipeBox(searchTerm, activeCategory, currentIdx);
-    });
+    }); }
 
-    card.querySelector('.edit-recipe-btn')?.addEventListener('click', (e) => {
+    { const found = card.querySelector('.edit-recipe-btn'); if (found) found.addEventListener('click', (e) => {
       e.stopPropagation();
       const face = card.querySelector('.recipe-card-face.front');
       const body = face.querySelector('.recipe-card-body');
@@ -5668,9 +5747,9 @@ async function submitUserSuggestion() {
       const downCs = getComputedStyle(down);
       ta.style.height = Math.max(100, room - down.offsetHeight - (parseFloat(downCs.marginTop) || 0) - (parseFloat(downCs.marginBottom) || 0) - 8) + 'px';
       ta.focus();
-    });
+    }); }
 
-    card.querySelector('.history-recipe-btn')?.addEventListener('click', (e) => {
+    { const found = card.querySelector('.history-recipe-btn'); if (found) found.addEventListener('click', (e) => {
       e.stopPropagation();
       const opener = e.currentTarget;
       const fmt = (ts) => ts ? new Date(ts).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }) : '';
@@ -5719,7 +5798,7 @@ async function submitUserSuggestion() {
       modal.querySelector('#close-history-modal').onclick = close;
       modal.classList.add('open');
       modal.querySelector('#close-history-modal').focus();
-    });
+    }); }
 
     // Copy Handler on Front & Back
     card.querySelectorAll('.copy-recipe-btn').forEach(btn => {
@@ -5787,23 +5866,23 @@ async function submitUserSuggestion() {
     stage.appendChild(card);
     boxWrap.appendChild(stage);
 
-    navBar.querySelector('#recipe-prev')?.addEventListener('click', () => {
+    { const found = navBar.querySelector('#recipe-prev'); if (found) found.addEventListener('click', () => {
       stopSousChef();
       if (currentIdx > 0) {
         card.style.transform = 'translateX(-40px) rotate(-4deg)';
         card.style.opacity = '0';
         setTimeout(() => renderRecipeBox(searchTerm, activeCategory, currentIdx - 1), 180);
       }
-    });
+    }); }
 
-    navBar.querySelector('#recipe-next')?.addEventListener('click', () => {
+    { const found = navBar.querySelector('#recipe-next'); if (found) found.addEventListener('click', () => {
       stopSousChef();
       if (currentIdx < recipes.length - 1) {
         card.style.transform = 'translateX(40px) rotate(4deg)';
         card.style.opacity = '0';
         setTimeout(() => renderRecipeBox(searchTerm, activeCategory, currentIdx + 1), 180);
       }
-    });
+    }); }
 
     archiveContent.appendChild(boxWrap);
 
@@ -5877,10 +5956,10 @@ ${chunk}`;
       }
       if (!resp.ok) {
         const err = await resp.json().catch(() => ({}));
-        throw new Error(err?.error?.message || `Parsing error ${resp.status}`);
+        throw new Error((err != null ? (err.error != null ? err.error.message : undefined) : undefined) || `Parsing error ${resp.status}`);
       }
       const data = await resp.json();
-      out.push((data.candidates?.[0]?.content?.parts?.[0]?.text || '').trim());
+      out.push(((data.candidates != null ? (data.candidates[0] != null ? (data.candidates[0].content != null ? (data.candidates[0].content.parts != null ? (data.candidates[0].content.parts[0] != null ? data.candidates[0].content.parts[0].text : undefined) : undefined) : undefined) : undefined) : undefined) || '').trim());
     }
     return out.join('\n');
   }
@@ -5905,10 +5984,10 @@ ${numbered}`;
     });
     if (!resp.ok) {
       const err = await resp.json().catch(() => ({}));
-      throw new Error(err?.error?.message || `Review error ${resp.status}`);
+      throw new Error((err != null ? (err.error != null ? err.error.message : undefined) : undefined) || `Review error ${resp.status}`);
     }
     const data = await resp.json();
-    const raw = (data.candidates?.[0]?.content?.parts?.[0]?.text || '[]').replace(/```json|```/g, '').trim();
+    const raw = ((data.candidates != null ? (data.candidates[0] != null ? (data.candidates[0].content != null ? (data.candidates[0].content.parts != null ? (data.candidates[0].content.parts[0] != null ? data.candidates[0].content.parts[0].text : undefined) : undefined) : undefined) : undefined) : undefined) || '[]').replace(/```json|```/g, '').trim();
     const flags = JSON.parse(raw);
     return Array.isArray(flags) ? flags : [];
   }
@@ -5932,10 +6011,10 @@ ${numbered}`;
     });
     if (!resp.ok) {
       const err = await resp.json().catch(() => ({}));
-      throw new Error(err?.error?.message || `Scan error ${resp.status}`);
+      throw new Error((err != null ? (err.error != null ? err.error.message : undefined) : undefined) || `Scan error ${resp.status}`);
     }
     const data = await resp.json();
-    const raw = (data.candidates?.[0]?.content?.parts?.[0]?.text || '[]').replace(/```json|```/g, '').trim();
+    const raw = ((data.candidates != null ? (data.candidates[0] != null ? (data.candidates[0].content != null ? (data.candidates[0].content.parts != null ? (data.candidates[0].content.parts[0] != null ? data.candidates[0].content.parts[0].text : undefined) : undefined) : undefined) : undefined) : undefined) || '[]').replace(/```json|```/g, '').trim();
     const found = JSON.parse(raw);
     return Array.isArray(found) ? found : [];
   }
@@ -6103,7 +6182,7 @@ ${numbered}`;
           if (oldSpeaker === name) return;
           select.value = name;
           row.style.borderColor = '#e0b45a';
-          row.querySelector('.flag-note')?.remove();
+          { const found = row.querySelector('.flag-note'); if (found) found.remove(); }
           const note = document.createElement('div');
           note.className = 'flag-note';
           note.style.cssText = 'flex-basis:100%; font-size:11px; color:#e0b45a;';
@@ -6134,7 +6213,7 @@ ${numbered}`;
       const btn = modal.querySelector('#ai-review-btn');
       const status = modal.querySelector('#ai-review-status');
       const rows = Array.from(container.children);
-      rows.forEach(r => { r.style.borderColor = 'var(--hairline)'; r.querySelector('.flag-note')?.remove(); });
+      rows.forEach(r => { r.style.borderColor = 'var(--hairline)'; { const found = r.querySelector('.flag-note'); if (found) found.remove(); } });
       const current = rows.map(r => ({ speaker: r.querySelector('select').value, text: r.querySelector('textarea').value.trim() }));
       btn.disabled = true;
       status.textContent = 'Reviewing…';
@@ -6234,10 +6313,10 @@ ${numbered}`;
     });
     if (!resp.ok) {
       const err = await resp.json().catch(() => ({}));
-      throw new Error(err?.error?.message || `Voice profiling error ${resp.status}`);
+      throw new Error((err != null ? (err.error != null ? err.error.message : undefined) : undefined) || `Voice profiling error ${resp.status}`);
     }
     const data = await resp.json();
-    const raw = (data.candidates?.[0]?.content?.parts?.[0]?.text || '{}').replace(/```json|```/g, '').trim();
+    const raw = ((data.candidates != null ? (data.candidates[0] != null ? (data.candidates[0].content != null ? (data.candidates[0].content.parts != null ? (data.candidates[0].content.parts[0] != null ? data.candidates[0].content.parts[0].text : undefined) : undefined) : undefined) : undefined) : undefined) || '{}').replace(/```json|```/g, '').trim();
     return JSON.parse(raw);
   }
 
@@ -6301,7 +6380,7 @@ ${numbered}`;
       </div>
     `;
 
-    modal.querySelector('#auto-tune-voices-btn')?.addEventListener('click', async () => {
+    { const found = modal.querySelector('#auto-tune-voices-btn'); if (found) found.addEventListener('click', async () => {
       const btn = modal.querySelector('#auto-tune-voices-btn');
       const status = modal.querySelector('#auto-tune-status');
       const targetNames = names.filter(n => n !== 'Jeeves');
@@ -6337,7 +6416,7 @@ ${numbered}`;
       } finally {
         btn.disabled = false;
       }
-    });
+    }); }
 
     modal.querySelectorAll('.voice-row').forEach(row => {
       const pitchSlider = row.querySelector('.pitch-slider');
@@ -6453,7 +6532,7 @@ ${numbered}`;
       modal.onclick = (e) => { if (e.target === modal) modal.classList.remove('open'); };
 
       modal.querySelector('#story-file-upload').onchange = (e) => {
-        const file = e.target.files?.[0];
+        const file = (e.target.files != null ? e.target.files[0] : undefined);
         if (file) {
           const reader = new FileReader();
           reader.onload = (evt) => {
@@ -6571,7 +6650,7 @@ ${numbered}`;
     const key = `${story.id}:${n}`;
     let text = await chapterStore.get(key);
     if (text) return text;
-    if (!window.db || !window.auth?.currentUser) return '';
+    if (!window.db || !(window.auth != null ? window.auth.currentUser : undefined)) return '';
     try {
       const doc = await storyCloudRef(story).collection('chapters').doc(String(n)).get();
       text = doc.exists ? (doc.data().lit || '') : '';
@@ -6657,7 +6736,7 @@ ${numbered}`;
   }
 
   async function pushChapteredStoryToCloud(story, which) {
-    if (!isAuthenticated || !window.db || !window.auth?.currentUser || !story.chapters) return;
+    if (!isAuthenticated || !window.db || !(window.auth != null ? window.auth.currentUser : undefined) || !story.chapters) return;
     try {
       const user = window.auth.currentUser;
       const ref = storyCloudRef(story);
@@ -6691,7 +6770,7 @@ ${numbered}`;
     if (!story.chapters) return;
     for (let i = 0; i < story.chapters.length; i++) {
       await chapterStore.remove(`${story.id}:${i}`);
-      if (story.isPrivate && isAuthenticated && window.auth?.currentUser) {
+      if (story.isPrivate && isAuthenticated && (window.auth != null ? window.auth.currentUser : undefined)) {
         try { await storyCloudRef(story).collection('chapters').doc(String(i)).delete(); } catch (err) {}
       }
     }
@@ -6744,10 +6823,10 @@ Return ONLY a JSON object mapping each character name to { "pitch": number, "rat
     });
     if (!resp.ok) {
       const err = await resp.json().catch(() => ({}));
-      throw new Error(err?.error?.message || `Casting error ${resp.status}`);
+      throw new Error((err != null ? (err.error != null ? err.error.message : undefined) : undefined) || `Casting error ${resp.status}`);
     }
     const data = await resp.json();
-    const cast = JSON.parse((data.candidates?.[0]?.content?.parts?.[0]?.text || '{}').replace(/```json|```/g, '').trim());
+    const cast = JSON.parse(((data.candidates != null ? (data.candidates[0] != null ? (data.candidates[0].content != null ? (data.candidates[0].content.parts != null ? (data.candidates[0].content.parts[0] != null ? data.candidates[0].content.parts[0].text : undefined) : undefined) : undefined) : undefined) : undefined) || '{}').replace(/```json|```/g, '').trim());
     const num = (v, lo, hi, fallback) => (typeof v === 'number' && isFinite(v)) ? Math.max(lo, Math.min(hi, v)) : fallback;
     missing.forEach(name => {
       const p = cast[name];
@@ -6850,8 +6929,8 @@ Return ONLY a JSON object mapping each character name to { "pitch": number, "rat
     `;
     archiveContent.appendChild(toolbar);
 
-    toolbar.querySelector('#voice-settings-btn')?.addEventListener('click', openVoiceSettingsModal);
-    toolbar.querySelector('#add-story-btn')?.addEventListener('click', openAddStoryModal);
+    { const found = toolbar.querySelector('#voice-settings-btn'); if (found) found.addEventListener('click', openVoiceSettingsModal); }
+    { const found = toolbar.querySelector('#add-story-btn'); if (found) found.addEventListener('click', openAddStoryModal); }
 
     const allStories = orderedCatalogue().map(s => ({
       ...s,
@@ -6958,17 +7037,18 @@ Return ONLY a JSON object mapping each character name to { "pitch": number, "rat
         });
         card.addEventListener('click', async (e) => {
           if (e.target.closest('button') || e.target.closest('.story-drag-handle')) return;
-          if (!(await JeevesReader.loadStory(story))) { alert(`Unable to load "${story.title}"`); return; }
+                    showStoryLoader();
+          if (!(await JeevesReader.loadStory(story))) { hideStoryLoader(); alert(`Unable to load \"${story.title}\"`); return; }
           openStoryBookModal({ ...story, title: chapterHeading(story) });
           updateReaderBar();
         });
 
-        card.querySelector('.download-story-btn')?.addEventListener('click', async (e) => {
+        { const found = card.querySelector('.download-story-btn'); if (found) found.addEventListener('click', async (e) => {
           e.stopPropagation();
           downloadLitFile(story.title, await getFullStoryText(story));
-        });
+        }); }
 
-        card.querySelector('.delete-story-btn')?.addEventListener('click', (e) => {
+        { const found = card.querySelector('.delete-story-btn'); if (found) found.addEventListener('click', (e) => {
           e.stopPropagation();
           if (!confirm(`Remove "${story.title}" from your library, Sir?`)) return;
           state.customStories = state.customStories.filter(s => s.id !== story.id);
@@ -6977,7 +7057,7 @@ Return ONLY a JSON object mapping each character name to { "pitch": number, "rat
           removeStoryChapters(story).then(() => { if (story.isPrivate) deletePrivateStoryFromCloud(story.id); });
           if (JeevesReader.storyId === story.id) { JeevesReader.pause(); hideReaderBar(); }
           renderLibrary();
-        });
+        }); }
 
         sectionGrid.appendChild(card);
       });
@@ -6993,16 +7073,16 @@ Return ONLY a JSON object mapping each character name to { "pitch": number, "rat
 
     archiveContent.appendChild(grid);
 
-    toolbar.querySelector('#search-stories')?.addEventListener('input', async (e) => {
+    { const found = toolbar.querySelector('#search-stories'); if (found) found.addEventListener('input', async (e) => {
       const term = e.target.value.toLowerCase();
       const cards = Array.from(archiveContent.querySelectorAll('.story-book-card'));
       for (const cardEl of cards) {
         const story = fullCatalogue.find(s => s.id === cardEl.dataset.id);
         const text = await preloadStoryText(story);
-        const match = !term || (story?.title || '').toLowerCase().includes(term) || (text || '').toLowerCase().includes(term);
+        const match = !term || ((story != null ? story.title : undefined) || '').toLowerCase().includes(term) || (text || '').toLowerCase().includes(term);
         cardEl.style.display = match ? 'flex' : 'none';
       }
-    });
+    }); }
 
     archiveOverlay.classList.add('open');
   }
@@ -7022,12 +7102,12 @@ Return ONLY a JSON object mapping each character name to { "pitch": number, "rat
     state.history = [];
     persistHistory();
     replayHistory();
-    archiveOverlay?.classList.remove('open');
+    if (archiveOverlay) archiveOverlay.classList.remove('open');
   }
 
   function renameConversation(id, newTitle){
     const convo = state.conversations.find(c => c.id === id);
-    if (convo && newTitle.trim()) {
+    if (convo && newTitle.trim() && newTitle.trim() !== convo.title) {
       convo.title = newTitle.trim();
       convo.updatedAt = Date.now();
       saveConvoToIDB(convo);
@@ -7071,9 +7151,9 @@ Return ONLY a JSON object mapping each character name to { "pitch": number, "rat
     `;
     archiveContent.appendChild(toolbar);
 
-    toolbar.querySelector('#refine-titles-btn')?.addEventListener('click', refineAllTitles);
-    toolbar.querySelector('#archive-new-chat-btn')?.addEventListener('click', startNewChat);
-    toolbar.querySelector('#sync-now-btn')?.addEventListener('click', e => syncNow(e.currentTarget));
+    { const found = toolbar.querySelector('#refine-titles-btn'); if (found) found.addEventListener('click', refineAllTitles); }
+    { const found = toolbar.querySelector('#archive-new-chat-btn'); if (found) found.addEventListener('click', startNewChat); }
+    { const found = toolbar.querySelector('#sync-now-btn'); if (found) found.addEventListener('click', e => syncNow(e.currentTarget)); }
 
     const listContainer = document.createElement('div');
     listContainer.className = 'archive-list';
@@ -7085,23 +7165,31 @@ Return ONLY a JSON object mapping each character name to { "pitch": number, "rat
       row.className = 'archive-row';
       row.dataset.id = c.id;
       const stamp = c.updatedAt ? new Date(c.updatedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'No date recorded';
+      const shortStamp = c.updatedAt ? new Date(c.updatedAt).toLocaleString('en-US', { month: '2-digit', day: '2-digit', hour: 'numeric', minute: '2-digit' }) : 'No date';
       row.innerHTML = `
         <div class="archive-title-wrap">
-          <input type="text" class="archive-input" value="${escapeHtml(c.title)}" aria-label="Conversation title">
-          <div class="archive-timestamp">${escapeHtml(stamp)}</div>
+          <textarea class="archive-input" rows="1" aria-label="Conversation title">${escapeHtml(c.title)}</textarea>
+          <div class="archive-timestamp"><span class="stamp-full">${escapeHtml(stamp)}</span><span class="stamp-short">${escapeHtml(shortStamp)}</span></div>
         </div>
-        <button tabindex="0" class="archive-btn delete-btn" type="button" aria-label="Delete conversation" style="background:var(--claret); color:white; margin-left:4px;">✕</button>
-        <button tabindex="0" class="archive-btn open-btn" type="button" aria-label="${c.id === state.activeId ? 'Current conversation' : 'Open conversation'}">${c.id === state.activeId ? 'Current' : 'Open'}</button>
+        <div class="archive-row-actions">
+          <button tabindex="0" class="archive-btn delete-btn" type="button" aria-label="Delete conversation" style="background:var(--claret); color:white;">✕</button>
+          <button tabindex="0" class="archive-btn open-btn" type="button" aria-label="${c.id === state.activeId ? 'Current conversation' : 'Open conversation'}">${c.id === state.activeId ? 'Current' : 'Open'}</button>
+        </div>
       `;
 
-      row.querySelector('.archive-input').addEventListener('blur', (e) => renameConversation(c.id, e.target.value));
+      const titleBox = row.querySelector('.archive-input');
+      titleBox.addEventListener('input', () => fitTitle(titleBox));
+      titleBox.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); titleBox.blur(); }
+      });
+      titleBox.addEventListener('blur', (e) => renameConversation(c.id, e.target.value.replace(/\s*[\r\n]+\s*/g, ' ')));
       row.querySelector('.delete-btn').addEventListener('click', (e) => {
         e.stopPropagation();
         if (confirm('Are you sure you wish to discard this conversation?')) {
           const targetId = c.id;
           state.conversations = state.conversations.filter(convo => convo.id !== targetId);
           chapterStore.remove('convo:' + targetId);
-          if (isAuthenticated && window.db && window.auth?.currentUser) {
+          if (isAuthenticated && window.db && (window.auth != null ? window.auth.currentUser : undefined)) {
             window.db.collection('users').doc(window.auth.currentUser.uid).collection('conversations').doc(targetId).delete().catch(console.error);
           }
           if (state.activeId === targetId) startNewChat();
@@ -7113,7 +7201,7 @@ Return ONLY a JSON object mapping each character name to { "pitch": number, "rat
       listContainer.appendChild(row);
     });
 
-    toolbar.querySelector('#search-archives')?.addEventListener('input', (e) => {
+    { const found = toolbar.querySelector('#search-archives'); if (found) found.addEventListener('input', (e) => {
       const term = e.target.value.toLowerCase();
       const rows = Array.from(listContainer.querySelectorAll('.archive-row'));
       if (!term) {
@@ -7129,7 +7217,8 @@ Return ONLY a JSON object mapping each character name to { "pitch": number, "rat
           }
         }));
 
-        const matches = [...plainText.toLowerCase().matchAll(new RegExp(term, 'g'))];
+        const pattern = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const matches = [...plainText.toLowerCase().matchAll(new RegExp(pattern, 'g'))];
         return { row, plainText, count: matches.length, convo };
       }).filter(r => r.count > 0);
 
@@ -7145,20 +7234,34 @@ Return ONLY a JSON object mapping each character name to { "pitch": number, "rat
           if (w.toLowerCase().includes(term) && snippets.length < 3) {
             const start = Math.max(0, idx - 5);
             const end = Math.min(words.length, idx + 6);
-            snippets.push('...' + words.slice(start, end).join(' ').replace(new RegExp(term, 'gi'), (m) => `<strong>${m}</strong>`) + '...');
-          }
+            const splitter = new RegExp('(' + term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'gi');
+            const safe = words.slice(start, end).join(' ').split(splitter)
+              .map((part, n) => n % 2 ? `<strong>${escapeHtml(part)}</strong>` : escapeHtml(part))
+              .join('');
+            snippets.push('...' + safe + '...');          }
         });
         ts.innerHTML = snippets.join('<br>');
       });
       rows.filter(r => !results.find(res => res.row === r)).forEach(r => r.style.display = 'none');
-    });
+    }); }
 
     archiveOverlay.classList.add('open');
-    toolbar.querySelector('#search-archives')?.focus();
+    fitAllTitles();
+    { const found = toolbar.querySelector('#search-archives'); if (found) found.focus(); }
   }
 
-  document.getElementById('new-chat-btn')?.addEventListener('click', startNewChat);
-  document.getElementById('archive-btn')?.addEventListener('click', () => {
+  function fitTitle(box){
+    if (!box.offsetParent) return; // hidden, nothing to measure
+    box.style.height = 'auto';
+    box.style.height = box.scrollHeight + 'px';
+  }
+  function fitAllTitles(){
+    archiveContent.querySelectorAll('.archive-input').forEach(fitTitle);
+  }
+  window.addEventListener('resize', fitAllTitles);
+
+  { const found = document.getElementById('new-chat-btn'); if (found) found.addEventListener('click', startNewChat); }
+  { const found = document.getElementById('archive-btn'); if (found) found.addEventListener('click', () => {
     const btn = document.getElementById('archive-btn');
     if (btn) btn.classList.add('active');
     if (archiveOverlay) archiveOverlay.classList.add('open');
@@ -7177,10 +7280,10 @@ Return ONLY a JSON object mapping each character name to { "pitch": number, "rat
 
     renderCurrent();
 
-    if (isAuthenticated && window.db && window.auth?.currentUser) {
+    if (isAuthenticated && window.db && (window.auth != null ? window.auth.currentUser : undefined)) {
       Promise.all([pullCloudArchives(), pullCloudStories()])
         .then(() => {
-          if (archiveOverlay?.classList.contains('open')) {
+          if ((archiveOverlay != null ? archiveOverlay.classList.contains('open') : undefined)) {
             renderCurrent();
           }
         })
@@ -7191,15 +7294,15 @@ Return ONLY a JSON object mapping each character name to { "pitch": number, "rat
     } else {
       if (btn) btn.classList.remove('active');
     }
-  });
+  }); }
 
   function closeArchives(){
-    archiveOverlay?.classList.remove('open');
-    document.getElementById('archive-btn')?.focus();
+    if (archiveOverlay) archiveOverlay.classList.remove('open');
+    { const found = document.getElementById('archive-btn'); if (found) found.focus(); }
   }
 
-  closeArchivesBtn?.addEventListener('click', closeArchives);
-  archiveOverlay?.addEventListener('keydown', (e) => {
+  if (closeArchivesBtn) closeArchivesBtn.addEventListener('click', closeArchives);
+  if (archiveOverlay) archiveOverlay.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       e.stopPropagation();
       closeArchives();
@@ -7233,35 +7336,35 @@ function toggleTTS(text) {
   }
 }
 
-  document.getElementById('refine-titles-btn')?.addEventListener('click', refineAllTitles);
-  document.getElementById('archive-new-chat-btn')?.addEventListener('click', startNewChat);
+  { const found = document.getElementById('refine-titles-btn'); if (found) found.addEventListener('click', refineAllTitles); }
+  { const found = document.getElementById('archive-new-chat-btn'); if (found) found.addEventListener('click', startNewChat); }
   
   // ---------- Event wiring ----------
 
-  document.getElementById('auth-btn')?.addEventListener('click', () => {
+  { const found = document.getElementById('auth-btn'); if (found) found.addEventListener('click', () => {
     if (isAuthenticated) {
       signOutUser();
     } else {
       signInWithGoogle();
     }
-  });
-  settingsBtn?.addEventListener('click', openModal);
-  closeModalBtn?.addEventListener('click', closeModal);
-  modalOverlay?.addEventListener('click', (e) => { if (e.target === modalOverlay) closeModal(); });
-  saveSettingsBtn?.addEventListener('click', saveSettings);
-  clearHistoryBtn?.addEventListener('click', clearConversation);
-  refreshAppBtn?.addEventListener('click', refreshAppCache);
+  }); }
+  if (settingsBtn) settingsBtn.addEventListener('click', openModal);
+  if (closeModalBtn) closeModalBtn.addEventListener('click', closeModal);
+  if (modalOverlay) modalOverlay.addEventListener('click', (e) => { if (e.target === modalOverlay) closeModal(); });
+  if (saveSettingsBtn) saveSettingsBtn.addEventListener('click', saveSettings);
+  if (clearHistoryBtn) clearHistoryBtn.addEventListener('click', clearConversation);
+  if (refreshAppBtn) refreshAppBtn.addEventListener('click', refreshAppCache);
 
-  verifyModelBtn?.addEventListener('click', verifySelectedModel);
+  if (verifyModelBtn) verifyModelBtn.addEventListener('click', verifySelectedModel);
 
   document.querySelectorAll('input[name="theme"]').forEach(radio => {
     radio.addEventListener('change', (e) => applyTheme(e.target.value));
   });
 
   const testVoiceBtn = document.getElementById('test-voice-btn');
-  testVoiceBtn?.addEventListener('click', async () => {
+  if (testVoiceBtn) testVoiceBtn.addEventListener('click', async () => {
     unlockAudio();
-    const currentRate = parseFloat(document.getElementById('tts-rate-input')?.value) || state.ttsRate || 1.0;
+    const currentRate = parseFloat(((found) => found != null ? found.value : undefined)(document.getElementById('tts-rate-input'))) || state.ttsRate || 1.0;
     state.ttsRate = currentRate;
     stopSpeech();
     
@@ -7296,24 +7399,24 @@ function toggleTTS(text) {
     });
   }
 
-  modelSelect?.addEventListener('change', () => {
+  if (modelSelect) modelSelect.addEventListener('change', () => {
     loadPricingFieldsForModel(modelSelect.value);
   });
 
-  freeTierCheck?.addEventListener('change', () => {
+  if (freeTierCheck) freeTierCheck.addEventListener('change', () => {
     if (pricingInputsWrap) pricingInputsWrap.style.display = freeTierCheck.checked ? 'none' : 'flex';
     updateSessionTotalNote();
   });
-  priceInputEl?.addEventListener('input', () => {
-    if (modelSelect?.value) {
+  if (priceInputEl) priceInputEl.addEventListener('input', () => {
+    if ((modelSelect != null ? modelSelect.value : undefined)) {
       state.pricing[modelSelect.value] = state.pricing[modelSelect.value] || {};
       state.pricing[modelSelect.value].inputPerM = priceInputEl.value;
       state.pricing[modelSelect.value].free = false;
     }
     updateSessionTotalNote();
   });
-  priceOutputEl?.addEventListener('input', () => {
-    if (modelSelect?.value) {
+  if (priceOutputEl) priceOutputEl.addEventListener('input', () => {
+    if ((modelSelect != null ? modelSelect.value : undefined)) {
       state.pricing[modelSelect.value] = state.pricing[modelSelect.value] || {};
       state.pricing[modelSelect.value].outputPerM = priceOutputEl.value;
       state.pricing[modelSelect.value].free = false;
@@ -7321,13 +7424,13 @@ function toggleTTS(text) {
     updateSessionTotalNote();
   });
 
-  document.getElementById('convo-type')?.addEventListener('change', (e) => {
+  { const found = document.getElementById('convo-type'); if (found) found.addEventListener('change', (e) => {
     state.convoType = e.target.value;
     try { localStorage.setItem('jeeves_convo_type', state.convoType); } catch(err){}
-  });
+  }); }
 
   // Listen for changes within the dynamic API key list
-  document.getElementById('api-keys-list')?.addEventListener('input', (e) => {
+  { const found = document.getElementById('api-keys-list'); if (found) found.addEventListener('input', (e) => {
     // Only react to the active key's field, and only once it looks like a real key
     if (e.target.tagName === 'INPUT' && e.target.id === `key-input-${state.activeKeyIndex}`) {
       clearTimeout(fetchDebounce);
@@ -7336,16 +7439,16 @@ function toggleTTS(text) {
       // Fetch using the current key being edited
       fetchDebounce = setTimeout(() => fetchModels(val, state.model), 600);
     }
-  });
+  }); }
 
-  sendBtn?.addEventListener('click', sendMessage);
-  inputEl?.addEventListener('keydown', (e) => {
+  if (sendBtn) sendBtn.addEventListener('click', sendMessage);
+  if (inputEl) inputEl.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       sendMessage();
     }
   });
-  inputEl?.addEventListener('input', autoResizeInput);
+  if (inputEl) inputEl.addEventListener('input', autoResizeInput);
   autoResizeInput();
 
   // ---------- Screen-Blanking Battery Saver Mode ----------
@@ -7466,7 +7569,7 @@ function toggleTTS(text) {
 
   if (/[?&]debug\b/.test(location.search)) {
     window.jeevesSyncNow = async function() {
-      if (!window.auth?.currentUser) { console.warn('Jeeves: not signed in'); return; }
+      if (!(window.auth != null ? window.auth.currentUser : undefined)) { console.warn('Jeeves: not signed in'); return; }
       for (const s of state.customStories.filter(s => s.isPrivate)) {
         if (s.chapters) await pushChapteredStoryToCloud(s);
         else await pushPrivateStoryToCloud(s);

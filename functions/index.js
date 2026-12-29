@@ -41,18 +41,27 @@ function formatTextForTTS(input) {
 exports.synthesizeSpeech = functions.https.onRequest(async (req, res) => {
   res.set('Access-Control-Allow-Origin', '*');
   res.set('Access-Control-Allow-Methods', 'POST');
-  res.set('Access-Control-Allow-Headers', 'Content-Type');
+  res.set('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 
   if (req.method === 'OPTIONS') {
     return res.status(204).send('');
   }
   
-  const { text, userId, pitch, rate, persona } = req.body;
-  if (!userId) return res.status(403).send('Unauthorized');
+  const { text, pitch, rate, persona } = req.body;
+  let userId;
+  try {
+    const idToken = (req.get('Authorization') || '').replace('Bearer ', '');
+    userId = (await admin.auth().verifyIdToken(idToken)).uid;
+  } catch (e) {
+    return res.status(401).send('Please sign in');
+  }
 
   const userRef = admin.firestore().collection('users').doc(userId).collection('usage').doc('tts');
   const doc = await userRef.get();
-  const data = doc.data() || { count: 0, month: new Date().getMonth() };
+  const now = new Date();
+  const thisMonth = `${now.getUTCFullYear()}-${now.getUTCMonth() + 1}`;
+  const saved = doc.data();
+  const data = saved && saved.month === thisMonth ? saved : { count: 0, month: thisMonth };
 
   if (data.count >= 1000000) return res.status(429).send('Quota exceeded');
 
@@ -77,7 +86,7 @@ exports.synthesizeSpeech = functions.https.onRequest(async (req, res) => {
   // Update quota
   await userRef.set({ 
     count: data.count + text.length, 
-    month: new Date().getMonth() 
+    month: thisMonth
   }, { merge: true });
 
   res.set('Content-Type', 'audio/mpeg');
