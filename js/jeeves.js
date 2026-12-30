@@ -1979,6 +1979,70 @@
     }).join('\n');
   }
 
+    // ---------- Personal Trainer log ----------
+  function trainerKey() {
+    const user = window.auth && window.auth.currentUser;
+    return 'jeeves_trainer_' + (user ? user.uid : 'guest');
+  }
+  function loadTrainer() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(trainerKey()));
+      if (saved && saved.entries) return saved;
+    } catch (e) {}
+    return { profile: {}, profileUpdated: 0, entries: {} };
+  }
+  function saveTrainer(data) {
+    try { localStorage.setItem(trainerKey(), JSON.stringify(data)); } catch (e) { console.warn('Trainer log not saved', e); }
+  }
+  async function syncTrainer() {
+    const user = window.auth && window.auth.currentUser;
+    if (!user || !window.db) return;
+    try {
+      const ref = window.db.collection('users').doc(user.uid).collection('trainer').doc('log');
+      const snap = await ref.get();
+      const data = loadTrainer();
+      const remote = snap.exists ? snap.data() : null;
+      if (remote) {
+        Object.keys(remote.entries || {}).forEach(id => {
+          const theirs = remote.entries[id];
+          if (!data.entries[id] || theirs.updated > data.entries[id].updated) data.entries[id] = theirs;
+        });
+        if (remote.profileUpdated > data.profileUpdated) {
+          data.profile = remote.profile;
+          data.profileUpdated = remote.profileUpdated;
+        }
+      }
+      saveTrainer(data);
+      ref.set(data).catch(e => console.warn('Trainer sync failed', e));
+    } catch (e) { console.warn('Trainer sync failed', e); }
+  }
+  // Save whatever Jeeves recorded in his reply
+  function applyTrainerMarkers(text) {
+    const pattern = /\[\[TRAINER:(\{.*\})\]\]/g;
+    const data = loadTrainer();
+    let match, changed = false;
+    while ((match = pattern.exec(text))) {
+      try {
+        const item = JSON.parse(match[1]);
+        if (item.profile) {
+          Object.assign(data.profile, item.profile);
+          data.profileUpdated = Date.now();
+        } else if (item.id) {
+          data.entries[item.id] = Object.assign({}, data.entries[item.id], item, { updated: Date.now() });
+        }
+        changed = true;
+      } catch (e) { console.warn('Unreadable trainer entry', match[1]); }
+    }
+    if (changed) { saveTrainer(data); syncTrainer(); }
+  }
+  function trainerContext() {
+    const data = loadTrainer();
+    const entries = Object.keys(data.entries).map(id => data.entries[id])
+      .filter(entry => !entry.deleted)
+      .sort((a, b) => String(a.date).localeCompare(String(b.date)))
+      .slice(-60);
+    return `Profile: ${JSON.stringify(data.profile)}\nLog, oldest first: ${JSON.stringify(entries)}`;
+  }
   // ---------- Persona ----------
   function buildSystemInstruction(){
     const h = (state.honorific || 'Sir').trim() || 'Sir';
@@ -2001,6 +2065,24 @@
     } else if (state.convoType === 'cooking') {
       instructions += `\n- Recipe Box catalogue (most recent first):\n${buildRecipeCatalog() || '(empty)'}\n  RECIPE PROTOCOL: (1) When the person refers to a recipe from their box, even loosely ("that gnocchi from last week"), match it against the catalogue using the titles, ingredients and dates. (2) If exactly one recipe plausibly fits, reply with one short sentence naming it, such as "Very good, ${h}, the <Title>. What would you like to adjust?", followed by the marker [[OPEN_RECIPE:ID]]. (3) If more than one fits, name the candidates by title and ask which they mean, with no marker. If none fits, say so and ask for more detail, with no marker. (4) Never include a marker unless you are certain which single recipe is meant, and never invent an ID. (5) Once a recipe has been opened, its full text and the conversation in which it was made are supplied to you; discuss changes then. If the person turns to a different recipe, repeat this protocol.`;
       instructions += `\n- You are in 'Culinary Advice' mode. Justify your recommendations by referring to reputable cooking blogs or resources by name (e.g. "Serious Eats", "Kenji López-Alt's method"). Use Google Search to find these sources. Do NOT type out URLs yourself — the application will automatically append a verified list of the sources you found via search beneath your answer, so simply mention sources by name in your prose. After explaining the suggestion, if there's enough information in the conversation to compose an entire recipe, put the entirety in a code block for easy copying, divided into Ingredients and Methods. Begin the code block with the recipe's title on its own first line, then a line reading "Servings: N" (the number of servings the recipe makes, with a short note if it is better expressed otherwise, such as "Servings: 4 (about 2 cups of sauce)"), then the Ingredients and Methods. Always include the servings line, and if the person asks you to scale a recipe, update it. In the Methods, you must include the quantity of each ingredient directly inline within the instruction steps, formatted as: "In a bowl, whisk eggs (8-10 large) with milk (1c), salt (1/2tsp), and pepper (1/4tsp)."`;
+    } else if (state.convoType === 'navigation') {
+      instructions += `\n- You are in 'Navigation' mode, guiding a journey one step at a time. These rules override any citation or link habits above.
+      1. Before planning, make sure you have an exact starting address or intersection and an exact destination. A ZIP code or town name is not exact enough, so ask. Ask which route is preferred if there is a real choice.
+      2. Use Google Search to plan the route. Give a numbered list of steps with the turn direction, street name, distance and approximate time. Check that the step distances add up to the total. Say plainly which parts you are unsure of. Then add one Google Maps directions link so the route can be checked before leaving.
+      3. After that, keep to that same numbered list and keep track of the current step. Do not plan it again unless asked or a turn was missed.
+      4. When asked for the next turn, answer in one or two spoken sentences: distance, direction and street name. No links, citations or lists.
+      5. Never assume a turn has been made until told. If a turn was missed, ask what can be seen now before suggesting a way back.
+      6. When asked about the surroundings, describe notable things along the current stretch, briefly, and say when you are not certain.`;
+    } else if (state.convoType === 'trainer') {
+      instructions += `\n- You are in 'Personal Trainer' mode, keeping a food and exercise log.
+      1. If the profile lacks age, sex, height, weight, usual daily activity or their goal, find out by asking, one or two questions at a time. Then estimate daily_base, the calories burned on an ordinary day without deliberate exercise.
+      2. For a meal photo or description, guess what it is and check before recording. Compare with the log for their usuals, for example: "Looks like your usual fried egg sandwich. Anything new with it, or are you still coating each side with mayo before toasting it?"
+      3. For exercise, record only calories burned beyond daily_base, and never count the same running steps twice.
+      4. Only after they confirm, record it by ending your reply with a marker on its own line. Never mention the markers.
+      Profile: [[TRAINER:{"profile":{"age":0,"sex":"","height":"","weight":"","activity":"","goal":"","daily_base":0}}]] (include only what you learned)
+      Entry: [[TRAINER:{"id":"YYYY-MM-DD-short-name","date":"YYYY-MM-DD","type":"food","name":"","kcal":0,"notes":"how it was prepared"}]] (type is food or exercise; reuse the id to correct an entry, and add "deleted":true to remove one)
+      5. Say that figures are estimates. Suggest only a modest deficit, never eating below their resting burn, and ease off the numbers if their eating sounds unhealthy.
+      ${trainerContext()}`;
     } else if (state.convoType === 'research') {
       instructions += `\n- You are in 'Research Assistance' mode. You MUST strictly follow this citation format:
       1. Cite every claim inline with a footnote marker [1] placed immediately after the punctuation.
@@ -3766,7 +3848,7 @@ async function submitUserSuggestion() {
       if (growing) {
         count++;
         el.textContent = phrase + '.'.repeat(count);
-        if (maxW && el.scrollWidth > maxW) {
+        if (maxW && el.scrollWidth > maxW + 2) {
           growing = false;
           count = Math.max(3, count - 2);
           el.textContent = phrase + '.'.repeat(count);
@@ -4163,6 +4245,7 @@ async function submitUserSuggestion() {
         timeZoneName: 'short'
     });
 
+    if (state.convoType === 'trainer') await syncTrainer();
     const systemInstruction = buildSystemInstruction();
     const modeStorageMap = { 'cooking': 'jeeves_recipes' };
     const activeStorageKey = modeStorageMap[state.convoType];
@@ -4193,7 +4276,7 @@ async function submitUserSuggestion() {
       if (!systemInstruction) throw new Error("System instruction is empty.");
       
       const url = `https://generativelanguage.googleapis.com/v1beta/${usedModel}:streamGenerateContent?alt=sse&key=${encodeURIComponent(getKeyForConvoType(state.convoType))}`;
-      const temperature = state.convoType === 'research' ? 0.3 : (state.convoType === 'coding' ? 0.4 : 0.85);
+      const temperature = state.convoType === 'research' || state.convoType === 'navigation' ? 0.3 : (state.convoType === 'coding' ? 0.4 : 0.85);
       const body = {
         contents: contextMessages,
         systemInstruction: { parts: [{ text: fullSystemInstruction }] },
@@ -4267,11 +4350,12 @@ async function submitUserSuggestion() {
               modelBubble.innerHTML = '';
               firstChunk = false;
             }
-            renderMarkdownInto(modelBubble, fullText);
+            const shown = fullText.split('[[TRAINER:')[0];
+            renderMarkdownInto(modelBubble, shown);
 
             if (isAutoSpeakEnabled) {
               const refMatch = fullText.match(/(?:^|\n)\s*(?:#{1,4}|\*\*)\s*(?:references|sources|citations)\b/i);
-              const limit = refMatch ? refMatch.index : fullText.length;
+              const limit = refMatch ? refMatch.index : shown.length;
               let unspoken = fullText.slice(speechIndex, limit);
               let match;
               while ((match = takeSentence(unspoken))) {
@@ -4298,6 +4382,11 @@ async function submitUserSuggestion() {
         renderMarkdownInto(modelBubble, fullText);
       }
 
+      if (fullText.indexOf('[[TRAINER:') >= 0) {
+        applyTrainerMarkers(fullText);
+        fullText = fullText.replace(/\s*\[\[TRAINER:.*\]\]/g, '').trim();
+        renderMarkdownInto(modelBubble, fullText);
+      }
       const openMarker = fullText.match(/\[\[OPEN_RECIPE:\s*([^\]\s]+)\s*\]\]/);
       if (openMarker) {
         fullText = fullText.replace(/\s*\[\[OPEN_RECIPE:[^\]]*\]\]/g, '').trim();
@@ -4576,7 +4665,7 @@ async function submitUserSuggestion() {
   // Bare-name trigger: "Jeeves" (or a common mis-hearing) only sends the message
   // if it is the last thing said AND nothing more follows for a moment.
   const NAME_STRONG_REGEX = /\b(?:jeeves|jeeve|jeevs|jeves|geeves|geeve)s?[\s.,!?]*$/i;   // rare words: unlikely to be real speech
-  const NAME_WEAK_REGEX   = /\b(?:chiefs?|jeans|teams|jeeps|jesus|sheaves)[\s.,!?]*$/i;          // ordinary words: demand a longer pause
+  const NAME_WEAK_REGEX   = /\b(?:chiefs?|please|jeans|teams|jeeps|jesus|sheaves)[\s.,!?]*$/i;          // ordinary words: demand a longer pause
   const NAME_SILENCE_MS = 1500;
   const NAME_WEAK_SILENCE_MS = 2500;
   let nameTimer = null;
@@ -7219,6 +7308,10 @@ Return ONLY a JSON object mapping each character name to { "pitch": number, "rat
   }
 
   function renderArchives(){
+    // If the panel is being redrawn while open, remember the search
+    const oldSearch = archiveOverlay.classList.contains('open') ? document.getElementById('search-archives') : null;
+    const typed = oldSearch ? oldSearch.value : '';
+    const cursor = oldSearch ? oldSearch.selectionStart : 0;
     ensureArchiveTabs();
     archiveContent.innerHTML = '';
 
@@ -7349,6 +7442,12 @@ Return ONLY a JSON object mapping each character name to { "pitch": number, "rat
     archiveOverlay.classList.add('open');
     fitAllTitles();
     { const found = toolbar.querySelector('#search-archives'); if (found) found.focus(); }
+    if (typed) {
+      const box = document.getElementById('search-archives');
+      box.value = typed;
+      box.dispatchEvent(new Event('input'));
+      box.setSelectionRange(cursor, cursor);
+    }
   }
 
   function fitTitle(box){
