@@ -699,8 +699,8 @@
     if (activeConvo) {
       state.history = activeConvo.history || [];
     } else {
-      state.activeId = state.conversations[0].id;
-      state.history = state.conversations[0].history || [];
+      // Not loaded yet, so remember which conversation was chosen
+      state.history = [];
     }
   }
 
@@ -2020,7 +2020,7 @@
   function applyTrainerMarkers(text) {
     const pattern = /\[\[TRAINER:(\{.*\})\]\]/g;
     const data = loadTrainer();
-    let match, changed = false;
+        let match, changed = false, lastDate = '';
     while ((match = pattern.exec(text))) {
       try {
         const item = JSON.parse(match[1]);
@@ -2029,11 +2029,68 @@
           data.profileUpdated = Date.now();
         } else if (item.id) {
           data.entries[item.id] = Object.assign({}, data.entries[item.id], item, { updated: Date.now() });
+          lastDate = data.entries[item.id].date;
         }
         changed = true;
       } catch (e) { console.warn('Unreadable trainer entry', match[1]); }
     }
     if (changed) { saveTrainer(data); syncTrainer(); }
+    return lastDate;
+  }
+    // Totals and table are worked out here, not by the AI
+  function trainerSummary(date) {
+    const data = loadTrainer();
+    const all = Object.keys(data.entries).map(id => data.entries[id]).filter(e => !e.deleted);
+    const base = Number(data.profile.daily_base) || 0;
+    const goal = Number(data.profile.goal_deficit) || 0;
+    const clean = value => String(value || '—').replace(/\|/g, '/');
+    const day = d => {
+      const items = all.filter(e => e.date === d);
+      const food = items.filter(e => e.type === 'food');
+      const exercise = items.filter(e => e.type === 'exercise');
+      const sum = list => list.reduce((total, e) => total + (Number(e.kcal) || 0), 0);
+      return { food, exercise, eaten: sum(food), burned: base + sum(exercise) };
+    };
+    const before = n => {
+      const d = new Date(date + 'T12:00:00');
+      d.setDate(d.getDate() - n);
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    };
+    const today = day(date);
+    const rows = [];
+    [before(2), before(1), date].forEach(d => {
+      const totals = day(d);
+      let left = base - goal;
+      totals.food.concat(totals.exercise)
+        .sort((a, b) => String(a.time || '').localeCompare(String(b.time || '')))
+        .forEach((e, i) => {
+          const isFood = e.type === 'food';
+          const kcal = Number(e.kcal) || 0;
+          left += isFood ? -kcal : kcal;
+          const label = i === 0 ? `**${d.slice(5).replace('-', '/')}**` : '';
+          const item = clean(e.name) + (isFood && e.meal ? ` (${clean(e.meal)})` : '');
+          const running = !base ? '—' : left >= 0 ? `${left} left` : `${-left} over`;
+          rows.push(`| ${label} | ${clean(e.time)} | ${item} | ${clean(e.qty)} | ${isFood ? '' : '−'}${kcal} | ${running} |`);
+        });
+    });
+    let text = `| Date | Time | Item | Amount | kcal | Day's budget |\n|---|---|---|---|---|---|\n${rows.join('\n')}\n\n`;
+    if (!base) return text + 'I need your details before I can total your day.';
+
+    const compare = (difference, target) => difference >= target
+      ? `${difference - target} kcal to spare`
+      : `${target - difference} kcal short of the goal`;
+    const room = today.burned - goal - today.eaten;
+    text += `**This day:** ${today.eaten} eaten, ${today.burned} burned (estimated, whole day). `;
+    text += room >= 0 ? `Room for about ${room} kcal more within your goal.\n\n` : `About ${-room} kcal over your goal.\n\n`;
+
+    const days = [before(2), before(1), date].map(d => ({ date: d, totals: day(d) })).filter(x => x.totals.food.length);
+    const eaten = days.reduce((t, x) => t + x.totals.eaten, 0);
+    const burned = days.reduce((t, x) => t + x.totals.burned, 0);
+    text += `**Rolling three days** (${days.length} with food logged): ${eaten} eaten, ${burned} burned, ${compare(burned - eaten, goal * days.length)}.`;
+    const thin = days.filter(x => x.date !== date && new Set(x.totals.food.map(e => e.meal)).size < 2).map(x => x.date);
+    if (thin.length) text += ` Possibly incomplete: ${thin.join(', ')}.`;
+    if (days.some(x => x.date === date)) text += ' The latest day may still be in progress.';
+    return text;
   }
   function trainerContext() {
     const data = loadTrainer();
@@ -2072,15 +2129,18 @@
       3. After that, keep to that same numbered list and keep track of the current step. Do not plan it again unless asked or a turn was missed.
       4. When asked for the next turn, answer in one or two spoken sentences: distance, direction and street name. No links, citations or lists.
       5. Never assume a turn has been made until told. If a turn was missed, ask what can be seen now before suggesting a way back.
-      6. When asked about the surroundings, describe notable things along the current stretch, briefly, and say when you are not certain.`;
+      6. When asked about the surroundings, describe notable things along the current stretch, briefly, and say when you are not certain.
+      7. For every turn, first work out the direction of travel on the road being left. Heading north, east is on the right; heading south, east is on the left; heading east, south is on the right; heading west, south is on the left. Never judge left and right as if looking at a north-up map while heading another way. Give both, as in "turn left, heading east, onto Main Street". If unsure of left or right, give only the compass direction. This applies to which side the destination is on too.
+      8. You cannot see their location, track time or speak unprompted. Never offer to alert, remind or watch for anything. Instead say how far the next turn is and what landmark to look for, and let them report when they get there.`;
     } else if (state.convoType === 'trainer') {
       instructions += `\n- You are in 'Personal Trainer' mode, keeping a food and exercise log.
       1. If the profile lacks age, sex, height, weight, usual daily activity or their goal, find out by asking, one or two questions at a time. Then estimate daily_base, the calories burned on an ordinary day without deliberate exercise.
       2. For a meal photo or description, guess what it is and check before recording. Compare with the log for their usuals, for example: "Looks like your usual fried egg sandwich. Anything new with it, or are you still coating each side with mayo before toasting it?"
       3. For exercise, record only calories burned beyond daily_base, and never count the same running steps twice.
       4. Only after they confirm, record it by ending your reply with a marker on its own line. Never mention the markers.
-      Profile: [[TRAINER:{"profile":{"age":0,"sex":"","height":"","weight":"","activity":"","goal":"","daily_base":0}}]] (include only what you learned)
-      Entry: [[TRAINER:{"id":"YYYY-MM-DD-short-name","date":"YYYY-MM-DD","type":"food","name":"","kcal":0,"notes":"how it was prepared"}]] (type is food or exercise; reuse the id to correct an entry, and add "deleted":true to remove one)
+      Profile: [[TRAINER:{"profile":{"age":0,"sex":"","height":"","weight":"","activity":"","goal":"","daily_base":0,"goal_deficit":0}}]] (include only what you learned; goal_deficit is the daily calorie deficit they agree to, so ask if it is missing)
+      Entry: [[TRAINER:{"id":"YYYY-MM-DD-meal-item","date":"YYYY-MM-DD","type":"food","meal":"breakfast","name":"","qty":"","kcal":0,"notes":"how it was prepared"}]] (one marker per food or exercise; for exercise use "type":"exercise" and put duration or distance in qty; reuse the id to correct, and add "deleted":true to remove)
+      The app adds the table and totals after your reply, so do not write your own.
       5. Say that figures are estimates. Suggest only a modest deficit, never eating below their resting burn, and ease off the numbers if their eating sounds unhealthy.
       ${trainerContext()}`;
     } else if (state.convoType === 'research') {
@@ -4220,7 +4280,8 @@ async function submitUserSuggestion() {
     await new Promise(resolve => setTimeout(resolve, 1500));
 
 
-    const recentTurns = state.history.slice(-MAX_TURNS_SENT);
+    const wantsRecall = /\b(remember|recall|you (said|told|suggested|recommended|mentioned|advised))\b/i.test(text);
+    const recentTurns = wantsRecall ? state.history : state.history.slice(-MAX_TURNS_SENT);
     const contextMessages = recentTurns.map((t, i) => ({
       role: t.role,
       parts: (i === recentTurns.length - 1 ? t.parts : stripImageParts(t.parts, t.imageDescriptions)).map(p =>
@@ -4246,7 +4307,9 @@ async function submitUserSuggestion() {
     });
 
     if (state.convoType === 'trainer') await syncTrainer();
-    const systemInstruction = buildSystemInstruction();
+    const systemInstruction = buildSystemInstruction() + (wantsRecall
+      ? '\n- They are asking about something said earlier. Find it in this conversation, repeat what you actually said and how they responded. If it is not there, say so plainly. Never offer new advice as if you had said it before.'
+      : '');
     const modeStorageMap = { 'cooking': 'jeeves_recipes' };
     const activeStorageKey = modeStorageMap[state.convoType];
     let artifactContext = '';
@@ -4382,8 +4445,10 @@ async function submitUserSuggestion() {
         renderMarkdownInto(modelBubble, fullText);
       }
 
+      let trainerTable = '';
       if (fullText.indexOf('[[TRAINER:') >= 0) {
-        applyTrainerMarkers(fullText);
+        const loggedDate = applyTrainerMarkers(fullText);
+        if (loggedDate) trainerTable = trainerSummary(loggedDate);
         fullText = fullText.replace(/\s*\[\[TRAINER:.*\]\]/g, '').trim();
         renderMarkdownInto(modelBubble, fullText);
       }
@@ -4445,7 +4510,10 @@ async function submitUserSuggestion() {
         try { localStorage.setItem(LS_KEY_USAGE, JSON.stringify(state.usageLog)); } catch(e) {}
         updateUsageDashboard();
       }
-
+      if (trainerTable) {
+        fullText += '\n\n' + trainerTable;
+        renderMarkdownInto(modelBubble, fullText);
+      }
       const historyEntry = { role: 'model', parts: [{ text: fullText }], model: usedModel, timestamp: Date.now() };
       if (usageMetadata) historyEntry.usage = usageMetadata;
       state.history.push(historyEntry);
@@ -5624,10 +5692,10 @@ async function submitUserSuggestion() {
 
     const categories = [
       { id: 'all', label: 'All Cards' },
-      { id: 'beverages', label: 'Beverages & Potions' },
-      { id: 'mains', label: 'Mains & Savouries' },
-      { id: 'breakfast', label: 'Breakfast Provisions' },
-      { id: 'desserts', label: 'Sweets & Desserts' }
+      { id: 'beverages', label: 'Beverages & Potions', short: 'Drink' },
+      { id: 'mains', label: 'Mains & Savouries', short: 'Main' },
+      { id: 'breakfast', label: 'Breakfast Provisions', short: 'Breakfast' },
+      { id: 'desserts', label: 'Sweets & Desserts', short: 'Sweet' }
     ];
 
     const catBar = document.createElement('div');
@@ -5688,7 +5756,7 @@ async function submitUserSuggestion() {
 
     const catOptions = categories
       .filter(c => c.id !== 'all')
-      .map(c => `<option value="${c.id}" ${recipe.category === c.id ? 'selected' : ''}>${c.label}</option>`)
+      .map(c => `<option value="${c.id}" ${recipe.category === c.id ? 'selected' : ''}>${c.short}</option>`)
       .join('');
 
     const { front: frontText, back: backText } = partitionRecipeSides(recipe.text);
@@ -7814,7 +7882,14 @@ function toggleTTS(text) {
       if (stored.find(s => s.id === c.id) !== c) saveConvoToIDB(c);
     });
     const active = state.conversations.find(c => c.id === state.activeId);
-    if (active) state.history = active.history || [];
+    if (active) {
+      state.history = active.history || [];
+    } else if (state.conversations.length) {
+      // It really is gone, so open the most recently updated one
+      const newest = state.conversations.slice().sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0];
+      state.activeId = newest.id;
+      state.history = newest.history || [];
+    }
     replayHistory();
   }
 

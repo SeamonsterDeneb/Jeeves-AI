@@ -2756,3 +2756,24 @@ mark.find-hit.current { background: #e8953a; }
 
 .archive-timestamp.has-snippets { display: flex !important; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .snippet-tile { flex: 1 1 130px; min-width: 0; text-align: left; font: inherit; color: inherit; background: transparent; border: 1px solid var(--brass); border-radius: 8px; padding: 6px 8px; cursor: pointer; overflow-wrap: anywhere; }
+
+/* Recipe card: push the delete button to the edge */
+.recipe-discard-btn { margin-left: auto; margin-right: -8px; }
+
+/* Keep the red rule fixed, and let the blue lines scroll with the text */
+.recipe-card-face {
+  background-image: linear-gradient(to bottom, #fdfaf3 0px, #fdfaf3 44px, rgba(184, 61, 52, 0.7) 44px, rgba(184, 61, 52, 0.7) 46px, transparent 46px);
+}
+.recipe-card-body,
+.recipe-card-face .recipe-text-editor {
+  background-image: repeating-linear-gradient(to bottom, transparent, transparent 23px, rgba(140, 175, 205, 0.28) 23px, rgba(140, 175, 205, 0.28) 24px) !important;
+  background-attachment: local !important;
+}
+.recipe-card-body { margin: 0 -14px; padding: 0 14px; }
+#attendant-line {
+  width: 100%;
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 0 4px;
+  box-sizing: border-box;
+}
